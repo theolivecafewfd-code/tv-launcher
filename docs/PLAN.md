@@ -15,7 +15,7 @@ Nov 24, 2026 · Wayne
 | Player: Library | Done | TMDB trending banner, Continue watching, My List (#97); Edit Library to show, hide and reorder rows (#98) |
 | Player: Channels | Done | Groups and a four-across logo grid with now, progress and time left; sort and counts (#99) |
 | Player: Guide and catch-up | Done | Logo tiles, programme blocks, the now line, day pills for Today and 7 days back; ⟲ replays from the start (#66, #76, #86, #100) |
-| Player: Movies and TV Shows | Done | One category at a time as a six-across poster grid; Filter and sort panel; Edit categories (#101) |
+| Player: Movies and TV Shows | Done | One category at a time as a six-across poster grid; categories panel (Left from the first column, #116); Edit categories (#101) |
 | Player: details and resume | Done | Seasons, episodes, More like this, More info, My List; Continue or Episodes, Resume or Start over (#96) |
 | Player: film and episode playback | Done | New panel with quality badge, round buttons and progress, and a sleep timer (#102); Audio & subtitles, Skip intro (#94); Play Next (#89); next episode on resume (#90) |
 | Player: Live TV full screen | Done | Up/Down zap, channel and group lists, info bar, favourites on Menu (≡) |
@@ -180,7 +180,7 @@ A stand-alone app for your Xtream Codes provider, in `player/` in the same repo.
 | --- | --- |
 | Library (start page) | TMDB trending banner, Continue watching, My List and other rows, chosen with Edit Library |
 | Channels | Groups, then a grid of channel logos with what's on now and the time left; OK watches full screen |
-| Movies, TV Shows | One category at a time as a poster grid; Filter and sort; details, seasons and episodes |
+| Movies, TV Shows | One category at a time as a poster grid; categories panel; details, seasons and episodes |
 | Guide | The group's channels against the day; day pills to go back a week for catch-up |
 | Favourites | Live TV on the Favourites group (a full page may follow) |
 | Settings | Login, account expiry and screen limit, sign out |
