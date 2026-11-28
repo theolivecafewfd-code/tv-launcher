@@ -732,7 +732,6 @@ internal fun MenuItem(
             focusedContentColor = WiptvColors.onLight,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f),
-        border = focusOutline(shape),
     ) {
         Row(
             modifier = Modifier.selectedMarker(selected, WiptvColors.focus.copy(alpha = 0.45f)).padding(horizontal = 12.dp, vertical = 10.dp),

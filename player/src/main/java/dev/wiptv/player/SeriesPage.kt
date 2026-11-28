@@ -55,7 +55,6 @@ import dev.wiptv.design.PivotScrolling
 import dev.wiptv.design.WiptvColors
 import dev.wiptv.design.WiptvShapes
 import dev.wiptv.design.WiptvType
-import dev.wiptv.design.focusOutline
 import dev.wiptv.design.glass
 import kotlinx.coroutines.CancellationException
 
@@ -381,7 +380,6 @@ private fun RoundArrow(text: String, enabled: Boolean, onClick: () -> Unit) {
             focusedContentColor = WiptvColors.onLight,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        border = focusOutline(shape),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(text = text, style = TextStyle(fontSize = 22.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = androidx.tv.material3.LocalContentColor.current))

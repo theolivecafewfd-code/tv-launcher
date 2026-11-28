@@ -89,7 +89,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.tv.material3.Glow
 import coil.request.ImageRequest
-import dev.wiptv.design.focusOutline
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -629,7 +628,6 @@ private fun SeasonTab(text: String, selected: Boolean, onClick: () -> Unit) {
             focusedContentColor = WiptvColors.onLight,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        border = focusOutline(shape),
     ) {
         Column(
             modifier = Modifier.height(36.dp).padding(horizontal = 16.dp),
