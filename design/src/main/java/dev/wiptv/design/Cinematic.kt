@@ -40,7 +40,6 @@ import androidx.tv.material3.Surface
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -253,10 +252,9 @@ object DisplayTitles {
 }
 
 /**
- * A details-page action. The primary one (Play, Resume, Watch on) is a pale fill with dark text;
- * the others rest on dark translucent slate with a subtle edge and turn pale when focused. Focus
- * always adds the thin outline 3 dp outside the button and a slight lift, so it's never confused
- * with emphasis.
+ * A details-page action: a plain dark fill with white text, white with dark text when focused,
+ * and a slight lift. No borders and no colour. The primary one (Play, Resume, Watch on) only has
+ * bolder text. The 3 dp around it keeps the old spacing.
  */
 @Composable
 fun ActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false) {
@@ -273,21 +271,12 @@ fun ActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
             pressedContainerColor = Color.Transparent,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
-        border = focusOutline(outer),
     ) {
         Box(
             modifier = Modifier
                 .padding(3.dp)
                 .height(42.dp)
-                .background(
-                    when {
-                        primary -> WiptvColors.primaryFill
-                        focused -> WiptvColors.focus
-                        else -> WiptvColors.surface.copy(alpha = 0.72f)
-                    },
-                    inner,
-                )
-                .border(1.dp, if (focused || primary) Color.Transparent else WiptvColors.border, inner)
+                .background(if (focused) WiptvColors.focus else WiptvColors.buttonFill, inner)
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -297,7 +286,7 @@ fun ActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
                 style = TextStyle(
                     fontSize = 15.sp,
                     fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (focused || primary) WiptvColors.onPrimary else WiptvColors.text,
+                    color = if (focused) WiptvColors.onLight else WiptvColors.text,
                 ),
             )
         }

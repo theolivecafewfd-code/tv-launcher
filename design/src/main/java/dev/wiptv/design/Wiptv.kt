@@ -62,7 +62,7 @@ object WiptvColors {
     /** Elevated surface: a focused list row's fill, the selected menu item, placeholders. */
     val elevated = Color(0xFF2C2C30)
 
-    /** The one accent: primary buttons (Play), progress, the "now" line, labels like #1 TRENDING. */
+    /** The one accent: progress, the "now" line, labels like #1 TRENDING. Never a button. */
     val accent = Color(0xFFC5E86C)
 
     /** The base of the glass recipes. */
@@ -74,11 +74,12 @@ object WiptvColors {
     val quiet = Color(0xFF8E8E94)
     val muted = quiet
 
-    /** Focus: white (outlines, the focused menu item's fill). Primary buttons rest on the accent. */
+    /** Focus: white (a focused button's fill, card outlines). */
     val focus = Color(0xFFF2F2F2)
-    val primaryFill = accent
     val onLight = Color(0xFF121212)
-    val onPrimary = onLight
+
+    /** A button at rest: a plain dark fill (white text), the opposite of a focused one. */
+    val buttonFill = elevated.copy(alpha = 0.9f)
 
     /** A subtle edge for panels and quiet buttons. */
     val border = Color.White.copy(alpha = 0.10f)
@@ -361,8 +362,9 @@ fun NavCapsule(items: List<NavItem>, modifier: Modifier = Modifier, bare: Boolea
 }
 
 /**
- * A button. Primary (Play, Resume, Sign in) rests on a light fill; others rest on glass. Focus
- * always adds the outline, so a light primary button still shows it has focus.
+ * A button: a plain dark fill with white text, turning white with dark text when focused. No
+ * borders and no colour, so the white fill alone says where focus is. [primary] (Play, Resume,
+ * Sign in) only makes the text a little bolder.
  */
 @Composable
 fun WiptvButton(
@@ -377,43 +379,47 @@ fun WiptvButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = if (primary) modifier else modifier.glass(shape),
+        modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (primary) WiptvColors.focus else Color.Transparent,
-            contentColor = if (primary) WiptvColors.onLight else WiptvColors.text,
+            containerColor = WiptvColors.buttonFill,
+            contentColor = WiptvColors.text,
             focusedContainerColor = WiptvColors.focus,
             focusedContentColor = WiptvColors.onLight,
-            disabledContainerColor = WiptvColors.surface.copy(alpha = 0.6f),
+            pressedContainerColor = WiptvColors.focus,
+            pressedContentColor = WiptvColors.onLight,
+            disabledContainerColor = WiptvColors.buttonFill.copy(alpha = 0.4f),
             disabledContentColor = WiptvColors.quiet,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        border = focusOutline(shape),
     ) {
+        val style = if (compact) WiptvType.control.copy(fontSize = 14.sp, lineHeight = 18.sp) else WiptvType.control
         Text(
             text = text,
             modifier = Modifier.padding(horizontal = if (compact) 14.dp else 20.dp, vertical = if (compact) 7.dp else 11.dp),
-            style = if (compact) WiptvType.control.copy(fontSize = 14.sp, lineHeight = 18.sp) else WiptvType.control,
+            style = if (primary) style.copy(fontWeight = FontWeight.SemiBold) else style,
         )
     }
 }
 
-/** A small glass pill (the update button): quiet at rest, light when focused or when it needs you. */
+/**
+ * A small pill (the update button): dark with grey text at rest, bright white text when there's
+ * an update, and a white fill when focused. No border.
+ */
 @Composable
 fun GlassPill(text: String, onClick: () -> Unit, loud: Boolean, modifier: Modifier = Modifier) {
     val shape = WiptvShapes.pill
     Surface(
         onClick = onClick,
-        modifier = if (loud) modifier else modifier.glass(shape),
+        modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (loud) WiptvColors.focus else Color.Transparent,
-            contentColor = if (loud) WiptvColors.onLight else WiptvColors.secondary,
+            containerColor = WiptvColors.buttonFill,
+            contentColor = if (loud) WiptvColors.text else WiptvColors.secondary,
             focusedContainerColor = WiptvColors.focus,
             focusedContentColor = WiptvColors.onLight,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-        border = focusOutline(shape),
     ) {
         Text(
             text = text,

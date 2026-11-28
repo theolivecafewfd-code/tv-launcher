@@ -512,9 +512,9 @@ fun VodPlayerScreen(
                 Text(
                     text = "⏭  Skip intro",
                     modifier = Modifier
-                        .background(WiptvColors.primaryFill, WiptvShapes.pill)
+                        .background(WiptvColors.focus, WiptvShapes.pill)
                         .padding(horizontal = 18.dp, vertical = 9.dp),
-                    style = WiptvType.control.copy(color = WiptvColors.onPrimary, fontWeight = FontWeight.SemiBold),
+                    style = WiptvType.control.copy(color = WiptvColors.onLight, fontWeight = FontWeight.SemiBold),
                 )
             }
 
@@ -973,9 +973,9 @@ private fun PlayNextCard(next: ResumePoint, countdown: Int) {
             Text(
                 text = "▶  Play Next",
                 modifier = Modifier
-                    .background(WiptvColors.primaryFill, WiptvShapes.pill)
+                    .background(WiptvColors.focus, WiptvShapes.pill)
                     .padding(horizontal = 12.dp, vertical = 4.dp),
-                style = WiptvType.control.copy(color = WiptvColors.onPrimary, fontWeight = FontWeight.SemiBold),
+                style = WiptvType.control.copy(color = WiptvColors.onLight, fontWeight = FontWeight.SemiBold),
             )
             next.subtitle?.let {
                 Text(text = it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = WiptvType.metadata.copy(color = WiptvColors.text))

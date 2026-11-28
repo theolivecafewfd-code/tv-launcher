@@ -187,11 +187,11 @@ private fun UpdateButton(label: String, loud: Boolean, onClick: () -> Unit) {
         modifier = Modifier.height(24.dp).widthIn(max = 320.dp),
         shape = ClickableSurfaceDefaults.shape(shape = WiptvShapes.pill),
         colors = ClickableSurfaceDefaults.colors(
-            // Bright when there's something to do, quiet otherwise.
-            containerColor = if (loud) WiptvColors.primaryFill else Color.Transparent,
-            contentColor = if (loud) WiptvColors.onPrimary else WiptvColors.secondary,
-            focusedContainerColor = WiptvColors.primaryFill,
-            focusedContentColor = WiptvColors.onPrimary,
+            // Bright text when there's something to do, quiet otherwise; white when focused.
+            containerColor = Color.Transparent,
+            contentColor = if (loud) WiptvColors.text else WiptvColors.secondary,
+            focusedContainerColor = WiptvColors.focus,
+            focusedContentColor = WiptvColors.onLight,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
