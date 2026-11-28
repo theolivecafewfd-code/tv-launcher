@@ -189,15 +189,10 @@ fun PlayerRoot(
                     },
                     onSeeAllSports = { section = Section.SPORTS },
                 )
+                // Games play in the page's own mini player (OK there for full screen).
                 Section.SPORTS -> SportsScreen(
                     login = current,
                     header = tabs,
-                    onWatchChannel = { channel ->
-                        // Full screen; Back there goes to its group in Live TV.
-                        channelToOpen = channel.id
-                        channelInfo = channel
-                        section = Section.LIVE
-                    },
                 )
                 Section.LIBRARY -> LibraryScreen(
                     login = current,
