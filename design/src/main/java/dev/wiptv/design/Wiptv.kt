@@ -91,10 +91,6 @@ object WiptvColors {
     /** Live sport: the LIVE badge and the match minute. */
     val live = Color(0xFFF0545C)
 
-    /** The Sports page's floodlit pitch: the far grass and the near grass (see [wiptvPitch]). */
-    val pitchFar = Color(0xFF0F2A17)
-    val pitchNear = Color(0xFF1A4626)
-
     /** A focused list row (guide, episodes): a subtle raised fill and a short pale bar on the left. */
     val rowFocus = elevated
     val rowFocusMarker = focus
@@ -224,85 +220,6 @@ fun Modifier.wiptvSpotlight(): Modifier {
                 center = top,
             )
         }
-        drawRect(grain, alpha = GRAIN_ALPHA)
-    }
-}
-
-/**
- * The Sports page's background: a floodlit football pitch, drawn rather than photographed. Two
- * soft floodlight glows at the top corners; dark grass from just above the middle down, with
- * mowing stripes that widen towards you, the far touchline, the halfway line and the centre
- * circle in faint white; darker at the top and bottom so the cards read; and the usual grain.
- */
-@Composable
-fun Modifier.wiptvPitch(): Modifier {
-    val tile = ImageBitmap.imageResource(R.drawable.wiptv_grain)
-    val grain = remember(tile) { ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated)) }
-    return drawBehind {
-        val w = size.width
-        val h = size.height
-        drawRect(WiptvColors.background)
-        // The grass, fading in from the far side.
-        val far = h * 0.4f
-        drawRect(
-            brush = Brush.verticalGradient(
-                0f to WiptvColors.pitchFar.copy(alpha = 0f),
-                0.2f to WiptvColors.pitchFar,
-                1f to WiptvColors.pitchNear,
-                startY = far,
-                endY = h,
-            ),
-            topLeft = Offset(0f, far),
-            size = Size(w, h - far),
-        )
-        // Mowing stripes, each a little deeper than the one beyond it.
-        var y = far + h * 0.05f
-        var band = h * 0.025f
-        var light = true
-        while (y < h) {
-            if (light) drawRect(Color.White.copy(alpha = 0.022f), topLeft = Offset(0f, y), size = Size(w, band))
-            y += band
-            band *= 1.3f
-            light = !light
-        }
-        // The markings: far touchline, halfway line and the centre circle seen from the stand.
-        val line = Color.White.copy(alpha = 0.07f)
-        val stroke = 1.5.dp.toPx()
-        val touchline = far + h * 0.05f
-        drawLine(line, Offset(0f, touchline), Offset(w, touchline), strokeWidth = stroke)
-        drawLine(line, Offset(w / 2f, touchline), Offset(w / 2f, h), strokeWidth = stroke)
-        val circleY = touchline + (h - touchline) * 0.55f
-        val circleW = w * 0.3f
-        val circleH = (h - touchline) * 0.38f
-        drawOval(
-            color = line,
-            topLeft = Offset(w / 2f - circleW / 2f, circleY - circleH / 2f),
-            size = Size(circleW, circleH),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
-        )
-        // Floodlights high in the corners.
-        for (x in listOf(w * 0.1f, w * 0.9f)) {
-            val centre = Offset(x, 0f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    0f to Color.White.copy(alpha = 0.12f),
-                    0.4f to Color.White.copy(alpha = 0.04f),
-                    1f to Color.Transparent,
-                    center = centre,
-                    radius = h * 0.7f,
-                ),
-                radius = h * 0.7f,
-                center = centre,
-            )
-        }
-        // Darker at the top (the menu) and the bottom, so text and cards stand out.
-        drawRect(
-            Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = 0.35f),
-                0.45f to Color.Transparent,
-                1f to Color.Black.copy(alpha = 0.4f),
-            ),
-        )
         drawRect(grain, alpha = GRAIN_ALPHA)
     }
 }

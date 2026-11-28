@@ -1,6 +1,7 @@
 package dev.wiptv.player
 
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -39,6 +40,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,7 +58,6 @@ import dev.wiptv.design.WiptvShapes
 import dev.wiptv.design.WiptvType
 import dev.wiptv.design.glass
 import dev.wiptv.design.rememberRowStart
-import dev.wiptv.design.wiptvPitch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.time.LocalDate
@@ -74,7 +75,7 @@ private const val INFO_MS = 4_000L
 
 /**
  * Sports: a mini player at the top left and the focused match's details beside it, over a
- * floodlit pitch; below, the Premier League today and the next two days, a row of scoreboard
+ * photo of a floodlit pitch; below, the Premier League today and the next two days, a row of scoreboard
  * cards for each day. OK on a match plays the channel you chose for it in the mini player, or
  * opens the list of channels that might be showing it (choosing one plays it there); Menu (≡)
  * opens the list to change it. Up to the mini player and OK goes full screen; Back from full
@@ -137,7 +138,24 @@ fun SportsScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().wiptvPitch()) {
+    Box(modifier = Modifier.fillMaxSize().background(WiptvColors.background)) {
+        // A floodlit pitch at grass level (photo: Jonathan Petersson on Unsplash, free under the
+        // Unsplash License), under a dark mask so the cards and text stand out.
+        Image(
+            painter = painterResource(R.drawable.sports_pitch),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to WiptvColors.background.copy(alpha = 0.8f),
+                    0.5f to WiptvColors.background.copy(alpha = 0.5f),
+                    1f to WiptvColors.background.copy(alpha = 0.75f),
+                ),
+            ),
+        )
         Column(modifier = Modifier.fillMaxSize().padding(top = 20.dp)) {
             Box(modifier = Modifier.padding(horizontal = Edge)) { header() }
 
