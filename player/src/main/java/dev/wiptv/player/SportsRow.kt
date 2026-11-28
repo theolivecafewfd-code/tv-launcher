@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,12 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -208,8 +212,15 @@ fun rememberSports(login: Login): SportsRowState {
     )
 }
 
-private val CardWidth = 272.dp
-private val CardHeight = 134.dp
+private val CardWidth = 400.dp
+private val CardHeight = 128.dp
+
+/** The score (or kick-off time) column in the middle of a card. */
+private val ScoreWidth = 72.dp
+
+/** Each team's badge beside the score, and the large faint one behind its half. */
+private val BadgeSize = 36.dp
+private val FaintBadgeSize = 150.dp
 private val CardShape = RoundedCornerShape(14.dp)
 
 /**
@@ -270,9 +281,11 @@ private fun SeeAllCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
- * A match: LIVE and the minute, FULL TIME, or [label] ("TODAY" on Home) and the kick-off time;
- * both teams with their badges, records and score; and the channel. OK watches the channel you
- * chose for it, or [onChoose]s one; Menu (≡) always opens the choice, to change it.
+ * A match, in the scoreboard style: LIVE (or FULL TIME, or [label]) at the top left with
+ * "Premier League" in the middle; the home team's name and badge, the score with the minute
+ * under it (or the kick-off time), then the away team's badge and name; each team's badge large
+ * and faint behind its half; and the channel along the bottom. OK watches the channel you chose
+ * for it, or [onChoose]s one; Menu (≡) always opens the choice, to change it.
  */
 @Composable
 internal fun MatchCard(
@@ -281,13 +294,15 @@ internal fun MatchCard(
     onWatch: (Channel) -> Unit,
     onChoose: () -> Unit,
     modifier: Modifier = Modifier,
-    label: String = "TODAY",
+    /** The badge before kick-off, or none (the Sports page, where each row is a day). */
+    label: String? = "TODAY",
 ) {
     val picked = state.picked[match.id]
     val notYet = match.notOnYet()
     // Before kick-off the card names the UK TV channel; nearer the time, the channel found for it.
     val found = if (notYet) null else state.channelFor[match.id]
     val listing = state.listingFor(match)
+    val started = match.live || match.finished
     SportsCardFrame(
         onClick = { if (picked != null && !notYet) onWatch(picked) else onChoose() },
         modifier = modifier
@@ -298,37 +313,79 @@ internal fun MatchCard(
                 true
             },
     ) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        // Each badge, large and faint, behind its own half of the card.
+        Row(Modifier.fillMaxSize()) {
+            FaintBadge(match.home.logo, Modifier.weight(1f), Alignment.CenterStart)
+            FaintBadge(match.away.logo, Modifier.weight(1f), Alignment.CenterEnd)
+        }
+        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Box(Modifier.fillMaxWidth()) {
                 when {
                     match.live -> Badge(text = "● LIVE", fill = WiptvColors.live, colour = Color.White)
                     match.finished -> Badge(text = "FULL TIME", fill = WiptvColors.elevated, colour = WiptvColors.quiet)
-                    else -> Badge(text = label, fill = WiptvColors.elevated, colour = WiptvColors.secondary)
+                    label != null -> Badge(text = label, fill = WiptvColors.elevated, colour = WiptvColors.secondary)
                 }
-                Spacer(Modifier.weight(1f))
                 Text(
-                    text = if (match.live) match.clock else kickOffTime(match.kickOff),
-                    style = WiptvType.hint.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (match.live) WiptvColors.live else WiptvColors.text,
-                    ),
+                    text = "Premier League",
+                    modifier = Modifier.align(Alignment.Center),
+                    style = WiptvType.hint.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = WiptvColors.secondary),
                 )
+                if (picked != null) {
+                    Text(
+                        text = "≡ change",
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                        style = WiptvType.hint.copy(fontSize = 11.sp, color = WiptvColors.quiet),
+                    )
+                }
             }
-            Spacer(Modifier.height(8.dp))
-            TeamLine(match.home)
-            Spacer(Modifier.height(4.dp))
-            TeamLine(match.away)
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(WiptvColors.border))
-            Spacer(Modifier.height(7.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Home name and badge · score · away badge and name.
+            Row(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TeamName(match.home, TextAlign.End, Modifier.weight(1f))
+                TeamBadge(match.home.logo)
+                Column(modifier = Modifier.width(ScoreWidth), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = if (started) "${match.home.score ?: 0} : ${match.away.score ?: 0}" else kickOffTime(match.kickOff),
+                        maxLines = 1,
+                        style = WiptvType.body.copy(
+                            fontSize = if (started) 24.sp else 19.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = WiptvColors.text,
+                        ),
+                    )
+                    Text(
+                        text = when {
+                            match.live -> match.clock
+                            match.finished -> "FT"
+                            else -> "Kick-off"
+                        },
+                        maxLines = 1,
+                        style = WiptvType.hint.copy(
+                            fontSize = 11.sp,
+                            fontWeight = if (match.live) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (match.live) WiptvColors.live else WiptvColors.quiet,
+                        ),
+                    )
+                }
+                TeamBadge(match.away.logo)
+                TeamName(match.away, TextAlign.Start, Modifier.weight(1f))
+            }
+            // The channel, centred along the bottom.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            ) {
                 val channel = picked ?: found
                 if (channel?.logo != null) {
                     AsyncImage(
                         model = ImageRequest.Builder(LocalContext.current).data(channel.logo).size(48, 48).build(),
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(14.dp),
                     )
                 }
                 Text(
@@ -343,13 +400,71 @@ internal fun MatchCard(
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                    style = WiptvType.hint.copy(color = if (channel != null || (notYet && listing != null)) WiptvColors.secondary else WiptvColors.quiet),
+                    style = WiptvType.hint.copy(
+                        fontSize = 12.sp,
+                        color = if (channel != null || (notYet && listing != null)) WiptvColors.secondary else WiptvColors.quiet,
+                    ),
                 )
-                if (picked != null) {
-                    Text(text = "≡ change", style = WiptvType.hint.copy(fontSize = 11.sp, color = WiptvColors.quiet))
-                }
             }
+        }
+    }
+}
+
+/** A team's badge beside the score. */
+@Composable
+private fun TeamBadge(logo: String?) {
+    Box(modifier = Modifier.padding(horizontal = 8.dp).size(BadgeSize), contentAlignment = Alignment.Center) {
+        if (logo != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(logo).size(96, 96).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** A team's name (up to two lines) with this season's record under it, towards the score. */
+@Composable
+private fun TeamName(side: Side, align: TextAlign, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = if (align == TextAlign.End) Alignment.End else Alignment.Start,
+    ) {
+        Text(
+            text = side.shortName,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = WiptvType.body.copy(
+                fontSize = 15.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = WiptvColors.text,
+                textAlign = align,
+            ),
+        )
+        if (side.record != null) {
+            Text(text = side.record, maxLines = 1, style = WiptvType.hint.copy(fontSize = 11.sp, color = WiptvColors.quiet))
+        }
+    }
+}
+
+/** A team's badge, large and faint, half off its edge of the card. */
+@Composable
+private fun FaintBadge(logo: String?, modifier: Modifier, alignment: Alignment) {
+    Box(modifier = modifier.fillMaxHeight().clipToBounds()) {
+        if (logo != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(logo).size(192, 192).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                alpha = 0.1f,
+                modifier = Modifier
+                    .align(alignment)
+                    .offset(x = if (alignment == Alignment.CenterStart) (-28).dp else 28.dp)
+                    .size(FaintBadgeSize),
+            )
         }
     }
 }
@@ -404,7 +519,8 @@ private fun SportsCardFrame(onClick: () -> Unit, modifier: Modifier = Modifier, 
         modifier = modifier.height(CardHeight),
         shape = ClickableSurfaceDefaults.shape(shape = CardShape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = WiptvColors.surface,
+            // A touch see-through, so the Sports page's pitch shows faintly behind the cards.
+            containerColor = WiptvColors.surface.copy(alpha = 0.9f),
             focusedContainerColor = WiptvColors.elevated,
             pressedContainerColor = WiptvColors.elevated,
         ),

@@ -29,7 +29,7 @@ import dev.wiptv.design.SectionRow
 import dev.wiptv.design.WiptvColors
 import dev.wiptv.design.WiptvType
 import dev.wiptv.design.rememberRowStart
-import dev.wiptv.design.wiptvSpotlight
+import dev.wiptv.design.wiptvPitch
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -68,7 +68,7 @@ fun SportsScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().wiptvSpotlight()) {
+    Box(modifier = Modifier.fillMaxSize().wiptvPitch()) {
         Column(modifier = Modifier.fillMaxSize().padding(top = 20.dp)) {
             Box(modifier = Modifier.padding(horizontal = Edge)) { header() }
             Row(
@@ -120,7 +120,7 @@ fun SportsScreen(
                                         state = sports,
                                         onWatch = onWatchChannel,
                                         onChoose = { choosing = match },
-                                        label = "PREMIER LEAGUE",
+                                        label = null,
                                         modifier = rowStart.card(match.id)
                                             .then(if (match.id == firstMatch) Modifier.focusRequester(first) else Modifier),
                                     )
