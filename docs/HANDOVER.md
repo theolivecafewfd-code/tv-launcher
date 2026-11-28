@@ -18,7 +18,7 @@ The rework was done in five parts, each its own PR, merged when Wayne said "merg
 - **Channels (#99):** groups on the left and the group's channels as a four-across grid of logos, each with the programme on now, its progress and the time left. Sort by the provider's order or A–Z, with counts. Nothing plays on this page; OK watches full screen, Menu (≡) toggles the favourite.
 - **Guide (#100):** part of the same screen: the group's channels as logo tiles down the left, programme blocks across, the accent "now" line, and catch-up day pills at the top (Today plus 7 days back). ⟲ programmes replay from the start.
 - **Favourites** opens Live TV on the Favourites group. **Settings** is the account screen.
-- **Movies and TV Shows (#101):** one category at a time as a six-across poster grid (`CatalogScreen.kt`). The header says "Movies: <category>" with the count and sort; **Filter and sort** opens a panel on the right with Sort by (provider order, newest, name, year, rating), the categories with their counts, and Edit categories. The choice is remembered per section. The hero, backdrop, Continue watching and My List rows left this page (they live in Library now). The focused poster's name turns bold and gains its year.
+- **Movies and TV Shows (#101):** one category at a time as a six-across poster grid (`CatalogScreen.kt`). The header says "Movies: <category>" with the count and sort; pressing **Left** from the first column slides a categories panel in from the left (#116; the Filter and sort pill is gone) with Sort by (provider order, newest, name, year, rating), the categories with their counts, and Edit categories. The choice is remembered per section. The hero, backdrop, Continue watching and My List rows left this page (they live in Library now). The focused poster's name turns bold and gains its year.
 - **Player panel (#102):** pressing a key while a film or episode plays brings up a panel like the mock: a back circle, WIPTV and the clock at the top; at the bottom a quality badge (4K/1080p/720p/SD) and MOVIES, TV SHOWS or CATCH-UP, the title, details and runtime, a round Play/Pause with "Playing · ends at …", round buttons for Audio, Subtitles, Skip intro (episodes) and Sleep timer, and the progress bar with the time gone and left. Up goes to the buttons; Left/Right on the bar seek −10 s/+30 s; Down opens Audio & subtitles.
 - **Sleep timer (#102):** Off, 15, 30, 45, 60 or 90 minutes, or the end of this film or episode. In its last minute a reminder shows and any key cancels it; when it runs out the position is saved, playback pauses and the player closes. It's for films and episodes only (Live TV hasn't got one yet).
 
@@ -60,7 +60,7 @@ The `design` module is the single source of the look for both apps. Change thing
 
 - **Builds:** there's no Android SDK in cloud sessions; CI on the PR is the compile check. Each PR build uses a run number, so release numbers skip (a merge after one PR build lands two numbers higher).
 - **Release check:** after a merge, `releases/download/player/wiptv-player.build.txt` and `releases/latest/download/tv-launcher.build.txt` show the published build numbers.
-- **Overlays are dialogs:** details, Resume or Start over, the film player, Edit categories and Filter and sort are `Dialog`s, so focus goes back to the poster underneath when they close.
+- **Overlays are dialogs:** details, Resume or Start over, the film player, Edit categories and the categories panel are `Dialog`s, so focus goes back to the poster underneath when they close.
 - **Provider data quirks:** some episodes carry other shows' titles, and some series have no details for newer seasons. The guide sometimes lists two programmes in the same slot; the app shows the first.
 
 ## Useful pointers
@@ -70,7 +70,7 @@ The `design` module is the single source of the look for both apps. Change thing
 | `player/.../PlayerRoot.kt` | The player's pages (`Section`), the top menu and the launcher extras |
 | `player/.../LibraryScreen.kt` | Library: banner, rows, Edit Library |
 | `player/.../LiveScreen.kt`, `Guide.kt`, `GuideGrid.kt`, `Schedule.kt`, `WatchScreen.kt` | Channels grid, Live TV, the guide and catch-up, full screen |
-| `player/.../CatalogScreen.kt` | Movies and TV Shows grid, Filter and sort, Edit categories |
+| `player/.../CatalogScreen.kt` | Movies and TV Shows grid, categories panel, Edit categories |
 | `player/.../VodDetail.kt`, `ResumeChoice.kt`, `Resume.kt` | Details, Continue or Episodes / Resume or Start over, saved positions and My List |
 | `player/.../VodPlayer.kt`, `Tracks.kt` | Film and episode playback, the player panel, sleep timer, Skip intro, Play Next; audio and subtitles |
 | `player/.../Xtream.kt` | All provider calls (`player_api.php`) and parsing; stream URL builders |

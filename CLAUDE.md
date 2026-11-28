@@ -9,7 +9,7 @@ Guidance for Claude working in this repo. Read [docs/HANDOVER.md](docs/HANDOVER.
 | Module | Package | What it is |
 | --- | --- | --- |
 | `app/` | `dev.tvlauncher` | **WIPTV**, the launcher: greeting, Waterford weather, clock; TV Shows \| Movies home with the focused card's artwork and synopsis at the top and rows from TMDB (Netflix and Prime in Ireland) and the player; details, search, Surprise me; Apps tray with quick settings |
-| `player/` | `dev.wiptv.player` | **WIPTV Player**, a stand-alone Xtream Codes IPTV app (version 0.3, the main focus now): top menu Library · Channels · Movies · TV Shows · Guide · Favourites · Settings; poster grids with Filter and sort; guide with catch-up days; details, seasons, episodes, Continue watching, My List; film player panel with sleep timer |
+| `player/` | `dev.wiptv.player` | **WIPTV Player**, a stand-alone Xtream Codes IPTV app (version 0.3, the main focus now): top menu Library · Channels · Movies · TV Shows · Guide · Favourites · Settings; poster grids with a slide-in categories panel; guide with catch-up days; details, seasons, episodes, Continue watching, My List; film player panel with sleep timer |
 | `design/` | `dev.wiptv.design` | Shared look (version 0.3: near-black greys, lime accent, white focus): `WiptvTopMenu`, `WiptvColors`, `WiptvType`, `WiptvShapes`, `Modifier.glass(shape, Glass.*)`, `focusOutline`, `SectionCapsule`, `WiptvButton`, `GlassPill`, `PivotScrolling` / `RowScrolling` |
 | `update/` | `dev.wiptv.update` | Shared updater: the pill in either app checks both releases and installs whichever app is out of date |
 

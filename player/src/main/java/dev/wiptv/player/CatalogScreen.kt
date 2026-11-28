@@ -1,6 +1,14 @@
 package dev.wiptv.player
 
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,17 +43,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import dev.wiptv.design.ArtFocusGap
@@ -55,9 +67,7 @@ import dev.wiptv.design.PivotScrolling
 import dev.wiptv.design.PosterHeight
 import dev.wiptv.design.PosterWidth
 import dev.wiptv.design.WiptvColors
-import dev.wiptv.design.WiptvShapes
 import dev.wiptv.design.WiptvType
-import dev.wiptv.design.focusOutline
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -66,6 +76,12 @@ import kotlinx.coroutines.withContext
 
 /** The side margin. */
 private val ScreenEdge = 32.dp
+
+/** Posters across the grid. */
+private const val GRID_COLUMNS = 4
+
+/** How long the categories panel takes to slide in or out. */
+private const val PANEL_SLIDE_MS = 220
 
 /** How the posters in a category are ordered. */
 private enum class CatalogSort(val label: String, val note: String?) {
@@ -100,8 +116,9 @@ private class CatalogChoice(context: Context, kind: VodKind) {
 
 /**
  * Films or series as a grid of posters, one category at a time, with the focused one's details
- * (artwork, synopsis, genres, cast) in a panel on the right. "Filter and sort" at the top
- * right picks the category and the order (and hides or reorders categories with Edit categories).
+ * (artwork, synopsis, genres, cast) in a panel on the right. Left from the first column slides
+ * the categories panel in from the left: the order at the top, then the categories (and Edit
+ * categories to hide or reorder them).
  * OK on a poster opens its details. Continue watching and My List are in Library.
  */
 @Composable
@@ -288,7 +305,7 @@ fun CatalogScreen(
     }
 
     // Focus goes to the first poster when the screen first fills, and after choosing a category
-    // or an order in Filter and sort.
+    // or an order in the categories panel.
     val firstPoster = remember { FocusRequester() }
     var wantFirst by remember(kind) { mutableIntStateOf(1) }
     LaunchedEffect(wantFirst, posters) {
@@ -307,7 +324,7 @@ fun CatalogScreen(
         Column(modifier = Modifier.fillMaxSize().padding(top = 20.dp)) {
             Box(modifier = Modifier.padding(horizontal = ScreenEdge)) { tabs() }
 
-            // "Movies: Comedy  312 films", and Filter and sort on the right.
+            // "Movies: Comedy  312 films", and a quiet reminder that Left opens the categories.
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = ScreenEdge, end = ScreenEdge, top = 14.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -331,13 +348,15 @@ fun CatalogScreen(
                         )
                     }
                 }
-                if (categories != null) FilterButton(onClick = { filtering = true })
+                if (!posters.isNullOrEmpty()) {
+                    Text(text = "◀  Categories and sort", maxLines = 1, style = WiptvType.hint)
+                }
             }
 
             val message = when {
                 error != null -> error
                 categories == null -> "Loading $noun…"
-                shown.isNullOrEmpty() -> "Every category is hidden. Show some with Filter and sort, then Edit categories."
+                shown.isNullOrEmpty() -> "Every category is hidden. Show some with Categories, then Edit categories."
                 category != null && failedId == category.id -> "Couldn't load ${category.name}."
                 posters == null -> "Loading ${category?.name ?: noun}…"
                 posters.isEmpty() -> "Nothing in ${category?.name ?: "this category"} yet."
@@ -347,9 +366,15 @@ fun CatalogScreen(
                 Column(modifier = Modifier.padding(horizontal = ScreenEdge, vertical = 12.dp)) {
                     val isError = error != null || (category != null && failedId == category.id)
                     Text(text = message, style = WiptvType.metadata.copy(color = if (isError) WiptvColors.warning else WiptvColors.quiet))
-                    if (isError) {
+                    // With no posters to press Left from, a button opens the categories instead.
+                    val stuck = error == null && categories != null &&
+                        (shown.isNullOrEmpty() || isError || posters?.isEmpty() == true)
+                    if (isError || stuck) {
                         Spacer(Modifier.height(10.dp))
-                        PlayerButton(text = "Try again", onClick = { if (error != null) attempt++ else retry++ })
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (isError) PlayerButton(text = "Try again", onClick = { if (error != null) attempt++ else retry++ })
+                            if (stuck) PlayerButton(text = "Categories", onClick = { filtering = true })
+                        }
                     }
                 }
             } else if (posters != null) {
@@ -361,7 +386,7 @@ fun CatalogScreen(
                     // The focused row moves to the top, one row per press.
                     PivotScrolling(pivot = 6.dp, alwaysAlign = true) {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(4),
+                            columns = GridCells.Fixed(GRID_COLUMNS),
                             state = grid,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             contentPadding = PaddingValues(
@@ -378,7 +403,23 @@ fun CatalogScreen(
                                     item = item,
                                     onClick = { detail = item },
                                     onFocused = { peeked = item },
-                                    modifier = if (index == 0) Modifier.focusRequester(firstPoster) else Modifier,
+                                    modifier = Modifier
+                                        .then(if (index == 0) Modifier.focusRequester(firstPoster) else Modifier)
+                                        .then(
+                                            // Left from the first column opens the categories (one
+                                            // press: a held Left scrolling across doesn't).
+                                            if (index % GRID_COLUMNS == 0) {
+                                                Modifier.onPreviewKeyEvent { event ->
+                                                    if (event.key != Key.DirectionLeft) return@onPreviewKeyEvent false
+                                                    if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                                                        filtering = true
+                                                    }
+                                                    true
+                                                }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                                 )
                             }
                         }
@@ -400,21 +441,16 @@ fun CatalogScreen(
             count = { itemsByCategory[it]?.size },
             sort = sort,
             onSort = {
-                filtering = false
                 sort = it
                 choice.setSort(it)
                 wantFirst++
             },
             onCategory = {
-                filtering = false
                 chosenId = it.id
                 choice.setCategory(it.id)
                 wantFirst++
             },
-            onEdit = {
-                filtering = false
-                editing = true
-            },
+            onEdit = { editing = true },
             onClose = { filtering = false },
         )
     }
@@ -535,30 +571,6 @@ fun CatalogScreen(
     }
 }
 
-/** The "☰ Filter and sort" pill at the top right. */
-@Composable
-private fun FilterButton(onClick: () -> Unit) {
-    val shape = WiptvShapes.pill
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = shape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = WiptvColors.surface,
-            contentColor = WiptvColors.text,
-            focusedContainerColor = WiptvColors.focus,
-            focusedContentColor = WiptvColors.onLight,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-        border = focusOutline(shape),
-    ) {
-        Text(
-            text = "☰  Filter and sort",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-        )
-    }
-}
-
 /**
  * A poster with its name underneath. Focus is the bright outline round the poster; the focused
  * one's name turns bold and gains its year.
@@ -610,9 +622,10 @@ private fun GridPoster(item: VodItem, onClick: () -> Unit, onFocused: () -> Unit
 }
 
 /**
- * Filter and sort: a panel down the right with the orders, then every showing category (with how
- * many titles, once loaded), then Edit categories. It opens on the category you're in. OK
- * chooses and closes it; Back closes it without changing anything.
+ * The categories panel: it slides in from the left with the orders at the top, then every showing
+ * category (with how many titles, once loaded), then Edit categories. It opens on the category
+ * you're in. OK chooses and slides it away; Back or Right slides it away without changing
+ * anything. The choice takes effect once it has gone, then [onClose] is called.
  */
 @Composable
 private fun FilterPanel(
@@ -639,65 +652,96 @@ private fun FilterPanel(
         }
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color.Black.copy(alpha = 0.3f)))
-            Column(
-                modifier = Modifier
-                    .width(340.dp)
-                    .fillMaxHeight()
-                    .background(WiptvColors.surface)
-                    .padding(start = 16.dp, end = 16.dp, top = 24.dp),
+    // Slides in on opening; sliding out, then the chosen action, then onClose.
+    val visible = remember { MutableTransitionState(false).apply { targetState = true } }
+    var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun close(then: () -> Unit = {}) {
+        if (!visible.targetState) return
+        afterClose = then
+        visible.targetState = false
+    }
+    LaunchedEffect(visible.isIdle, visible.currentState) {
+        if (visible.isIdle && !visible.currentState && !visible.targetState) {
+            afterClose?.invoke()
+            onClose()
+        }
+    }
+    val slide = tween<IntOffset>(PANEL_SLIDE_MS, easing = FastOutSlowInEasing)
+    val fade = tween<Float>(PANEL_SLIDE_MS)
+
+    Dialog(onDismissRequest = { close() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnimatedVisibility(visibleState = visible, enter = fadeIn(fade), exit = fadeOut(fade)) {
+                Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f)))
+            }
+            AnimatedVisibility(
+                visibleState = visible,
+                enter = slideInHorizontally(slide) { -it },
+                exit = slideOutHorizontally(slide) { -it },
             ) {
-                Text(
-                    text = "Filter and sort",
-                    modifier = Modifier.padding(start = 12.dp),
-                    style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = WiptvColors.text),
-                )
-                Text(
-                    text = "OK chooses · Back closes",
-                    modifier = Modifier.padding(start = 12.dp, top = 2.dp, bottom = 6.dp),
-                    style = WiptvType.hint,
-                )
-                LazyColumn(
-                    state = list,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(vertical = 4.dp, horizontal = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                Column(
+                    modifier = Modifier
+                        .width(340.dp)
+                        .fillMaxHeight()
+                        .background(WiptvColors.surface)
+                        // Right slides it back away (it came from the left).
+                        .onPreviewKeyEvent { event ->
+                            if (event.key != Key.DirectionRight) return@onPreviewKeyEvent false
+                            if (event.type == KeyEventType.KeyUp) close()
+                            true
+                        }
+                        .padding(start = 16.dp, end = 16.dp, top = 24.dp),
                 ) {
-                    item(key = "sortCaption") { PanelCaption("SORT BY") }
-                    items(CatalogSort.entries, key = { "sort:" + it.name }) { option ->
-                        val selected = option == sort
-                        MenuItem(
-                            onClick = { onSort(option) },
-                            selected = selected,
-                            trailing = if (selected) "✓" else null,
-                            modifier = if (currentIndex < 0 && selected) Modifier.focusRequester(start) else Modifier,
-                        ) {
-                            Text(text = option.label, style = TextStyle(fontSize = 14.sp))
+                    Text(
+                        text = "Categories and sort",
+                        modifier = Modifier.padding(start = 12.dp),
+                        style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = WiptvColors.text),
+                    )
+                    Text(
+                        text = "OK chooses · Back or ▶ closes",
+                        modifier = Modifier.padding(start = 12.dp, top = 2.dp, bottom = 6.dp),
+                        style = WiptvType.hint,
+                    )
+                    LazyColumn(
+                        state = list,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 4.dp, horizontal = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        item(key = "sortCaption") { PanelCaption("SORT BY") }
+                        items(CatalogSort.entries, key = { "sort:" + it.name }) { option ->
+                            val selected = option == sort
+                            MenuItem(
+                                onClick = { close { onSort(option) } },
+                                selected = selected,
+                                trailing = if (selected) "✓" else null,
+                                modifier = if (currentIndex < 0 && selected) Modifier.focusRequester(start) else Modifier,
+                            ) {
+                                Text(text = option.label, style = TextStyle(fontSize = 14.sp))
+                            }
                         }
-                    }
-                    item(key = "categoryCaption") { PanelCaption("CATEGORY") }
-                    items(categories, key = { "cat:" + it.id }) { group ->
-                        val selected = group.id == current
-                        MenuItem(
-                            onClick = { onCategory(group) },
-                            selected = selected,
-                            trailing = count(group.id)?.toString(),
-                            modifier = if (selected) Modifier.focusRequester(start) else Modifier,
-                        ) {
-                            Text(
-                                text = group.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                            )
+                        item(key = "categoryCaption") { PanelCaption("CATEGORY") }
+                        items(categories, key = { "cat:" + it.id }) { group ->
+                            val selected = group.id == current
+                            MenuItem(
+                                onClick = { close { onCategory(group) } },
+                                selected = selected,
+                                trailing = count(group.id)?.toString(),
+                                modifier = if (selected) Modifier.focusRequester(start) else Modifier,
+                            ) {
+                                Text(
+                                    text = group.name,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                                )
+                            }
                         }
-                    }
-                    item(key = "edit") {
-                        Spacer(Modifier.height(8.dp))
-                        MenuItem(onClick = onEdit, selected = false) {
-                            Text(text = "Edit categories", style = TextStyle(fontSize = 13.sp))
+                        item(key = "edit") {
+                            Spacer(Modifier.height(8.dp))
+                            MenuItem(onClick = { close(onEdit) }, selected = false) {
+                                Text(text = "Edit categories", style = TextStyle(fontSize = 13.sp))
+                            }
                         }
                     }
                 }
