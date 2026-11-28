@@ -540,7 +540,7 @@ private fun Badge(text: String, fill: Color, colour: Color) {
     )
 }
 
-private fun kickOffTime(time: Long): String = SimpleDateFormat("HH:mm", Locale.UK).format(Date(time))
+internal fun kickOffTime(time: Long): String = SimpleDateFormat("HH:mm", Locale.UK).format(Date(time))
 
 /**
  * The channels for a match, in a glass panel down the right: those whose guide names both teams
