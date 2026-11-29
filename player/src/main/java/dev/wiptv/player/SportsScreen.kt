@@ -121,6 +121,21 @@ fun SportsScreen(
     }
     var fullScreen by remember { mutableStateOf(false) }
 
+    // Sky Sports News starts in the mini player on opening, unless you've picked a game first.
+    LaunchedEffect(login) {
+        val news = try {
+            SportsCache.skySportsNews(login)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } ?: return@LaunchedEffect
+        if (live.channel == null && pending == null && playingMatchId == null) {
+            val f = format
+            if (f == null) pending = news else live.play(login, f, news)
+        }
+    }
+
     // The match whose details show at the top: the focused card's, else the one playing.
     var focusedId by remember { mutableStateOf<String?>(null) }
     val shownMatch = all?.let { list ->
