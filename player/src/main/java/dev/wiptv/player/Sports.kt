@@ -331,6 +331,42 @@ object SportsCache {
         }
         return SportsGuide(System.currentTimeMillis(), channels, programmes, leagueGroups).also { guide = it }
     }
+
+    /** Your provider's Sky Sports News, once found (null: not found), and whose login that was. */
+    private var news: Channel? = null
+    private var newsFor: Login? = null
+
+    /**
+     * Sky Sports News on your provider, for the Sports page's mini player to start on: looked for
+     * in the sports groups (UK and Irish first), an HD one preferred. Found once per sign-in.
+     */
+    suspend fun skySportsNews(login: Login): Channel? {
+        if (newsFor == login) return news
+        val groups = Xtream.liveGroups(login)
+            .map { it to SportsChannels.groupScore(it.name) }
+            .filter { it.second > 0 }
+            .sortedByDescending { it.second }
+            .take(MAX_GROUPS)
+        var best: Pair<Channel, Int>? = null
+        for ((group, _) in groups) {
+            val inGroup = try {
+                Xtream.liveChannels(login, group.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            for (channel in inGroup) {
+                val score = SportsChannels.newsScore(channel.name)
+                if (score > 0 && score > (best?.second ?: 0)) best = channel to score
+            }
+            // An HD one is good enough to stop looking.
+            if ((best?.second ?: 0) >= SportsChannels.NEWS_HD) break
+        }
+        news = best?.first
+        newsFor = login
+        return news
+    }
 }
 
 /** How sporty a group or channel name looks. */
@@ -367,6 +403,15 @@ object SportsChannels {
             else -> 0
         }
     }
+
+    /** Sky Sports News: 0 if it isn't, more for HD and then a UK or Irish tag. */
+    fun newsScore(name: String): Int {
+        val n = SportsMatcher.normalise(name).replace(" sports ", " sport ")
+        if (" sky sport news " !in n) return 0
+        val hd = listOf(" hd ", " fhd ", " uhd ", " 4k ", " 1080p ").any { it in n }
+        return 1 + (if (hd) NEWS_HD - 1 else 0) + (if (HOME.containsMatchIn(n.trim())) 1 else 0)
+    }
+    const val NEWS_HD = 3
 
     /** A channel's score: big UK and Irish broadcasters first, then anything sporty; 0 if not sport. */
     fun channelScore(name: String): Int {
