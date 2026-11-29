@@ -1,5 +1,8 @@
 package dev.wiptv.design
 
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -8,6 +11,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+
+/**
+ * How every list glides to its new place when focus moves: a soft spring with no bounce, settling
+ * in about half a second like the player's Home. A spring rather than a timed curve, because a
+ * second press part-way through carries on smoothly from the current speed instead of restarting.
+ */
+private val Glide: AnimationSpec<Float> = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow)
 
 /**
  * How a vertical list scrolls as the remote moves focus: anything already fully on screen stays
@@ -36,6 +46,8 @@ fun PivotScrolling(
     val upToTopPx = upToTopBelow?.let { with(density) { it.toPx() } }
     val spec = remember(pivotPx, alwaysAlign, upToTopPx) {
         object : BringIntoViewSpec {
+            override val scrollAnimationSpec: AnimationSpec<Float> = Glide
+
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 // The list stops at its top, so overshooting there is safe.
                 if (upToTopPx != null && size < upToTopPx && offset < containerSize / 3) return offset - containerSize
@@ -62,6 +74,8 @@ fun RowScrolling(start: Dp, end: Dp, pinToStart: Boolean = false, content: @Comp
     val endPx = with(density) { end.toPx() }
     val spec = remember(startPx, endPx, pinToStart) {
         object : BringIntoViewSpec {
+            override val scrollAnimationSpec: AnimationSpec<Float> = Glide
+
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
                 pinToStart -> offset - startPx
                 offset < startPx / 2 -> offset - startPx
