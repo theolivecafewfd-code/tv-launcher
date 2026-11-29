@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -133,17 +134,27 @@ fun PlayerRoot(
                 onOpenFinished()
             }
         }
+        val goTo: (Section) -> Unit = {
+            launchOpen = null
+            returnTo = null
+            channelToOpen = null
+            channelInfo = null
+            section = it
+        }
         val tabs: @Composable () -> Unit = {
-            SectionTabs(
-                selected = section,
-                onSelect = {
-                    launchOpen = null
-                    returnTo = null
-                    channelToOpen = null
-                    channelInfo = null
-                    section = it
-                },
-                update = update,
+            SectionTabs(selected = section, onSelect = goTo, update = update)
+        }
+        // Back that nothing else on screen uses (a details page, a panel, the full guide and the
+        // players all handle their own first): from any page it goes to Home, and on Home it
+        // asks before quitting. Registered before the pages, so theirs come first.
+        var askQuit by remember { mutableStateOf(false) }
+        BackHandler {
+            if (section != Section.HOME) goTo(Section.HOME) else askQuit = true
+        }
+        if (askQuit) {
+            QuitDialog(
+                onQuit = { (context as? android.app.Activity)?.finish() },
+                onStay = { askQuit = false },
             )
         }
         fun sectionOf(kind: VodKind) = if (kind == VodKind.MOVIE) Section.MOVIES else Section.SERIES

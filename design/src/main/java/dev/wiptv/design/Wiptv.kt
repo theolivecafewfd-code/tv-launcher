@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -314,11 +319,19 @@ class NavItem(
  *
  * [bare] (the player's top menu) drops the capsule behind the items: they sit straight on the
  * screen, and the selected one wears its own small glass pill instead of the grey fill.
+ *
+ * Moving up into the menu lands on the selected destination (the page you're on), not whichever
+ * item happens to be above; Left and Right then move along as usual.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun NavCapsule(items: List<NavItem>, modifier: Modifier = Modifier, bare: Boolean = false) {
+    val current = remember { FocusRequester() }
+    val hasCurrent = items.any { it.selected }
     Row(
         modifier = modifier
+            .focusProperties { enter = { if (hasCurrent) current else FocusRequester.Default } }
+            .focusGroup()
             .height(40.dp)
             .then(if (bare) Modifier else Modifier.glass(WiptvShapes.pill))
             .padding(horizontal = 4.dp),
@@ -329,6 +342,7 @@ fun NavCapsule(items: List<NavItem>, modifier: Modifier = Modifier, bare: Boolea
             Surface(
                 onClick = item.onClick,
                 modifier = item.modifier
+                    .then(if (item.selected) Modifier.focusRequester(current) else Modifier)
                     .then(if (bare && item.selected) Modifier.glass(WiptvShapes.pill) else Modifier)
                     .semantics { contentDescription = item.description },
                 shape = ClickableSurfaceDefaults.shape(shape = WiptvShapes.pill),
