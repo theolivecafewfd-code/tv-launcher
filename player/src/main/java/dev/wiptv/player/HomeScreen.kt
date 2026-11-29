@@ -1,6 +1,9 @@
 package dev.wiptv.player
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,7 +39,6 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import dev.wiptv.design.ActionButton
-import dev.wiptv.design.PivotScrolling
 import dev.wiptv.design.WiptvColors
 import dev.wiptv.design.WiptvShapes
 import dev.wiptv.design.WiptvType
@@ -66,6 +69,7 @@ private val FeatureHeight = 392.dp
  * Then today's Premier League ([SportsShelf]), when there's a match on, ending with All fixtures
  * (the Sports page).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     login: Login,
@@ -105,10 +109,12 @@ fun HomeScreen(
     Box(modifier = Modifier.fillMaxSize().wiptvSpotlight()) {
         Column(modifier = Modifier.fillMaxSize().padding(top = 20.dp)) {
             Box(modifier = Modifier.padding(horizontal = Edge)) { header() }
-            // Down to a row settles it near the top. Up to the card's buttons always goes back
-            // to the very top, so the whole card shows again (the buttons sit low on the card,
-            // where the general rule would leave its top cut off under the menu).
-            PivotScrolling(pivot = 34.dp, upToTopBelow = 64.dp) {
+            // Home scrolls by whole sections: focus arriving in one scrolls it to the top (as far
+            // as the page goes), so the big card shows whole on the way up and a row's names show
+            // on the way down. The usual scroll-into-view stops as soon as the focused button or
+            // card fits, which left the card's top or the names under a row cut off.
+            fun show(index: Int) = Modifier.onFocusChanged { if (it.hasFocus) scope.launch { list.animateScrollToItem(index) } }
+            CompositionLocalProvider(LocalBringIntoViewSpec provides StayPut) {
                 LazyColumn(
                     state = list,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -122,23 +128,29 @@ fun HomeScreen(
                             playRequester = play,
                             onPlay = onPlay,
                             onDetails = onDetails,
-                            modifier = Modifier
-                                .onFocusChanged { if (it.hasFocus) scope.launch { list.animateScrollToItem(0) } }
+                            modifier = show(0)
                                 .fillMaxWidth()
                                 .height(FeatureHeight)
                                 .padding(horizontal = Edge),
                         )
                     }
                     if (resume.isNotEmpty()) {
-                        item(key = "resume") { ResumeShelf(resume, onResume, pinToStart = true) }
+                        item(key = "resume") { Box(show(1)) { ResumeShelf(resume, onResume, pinToStart = true) } }
                     }
                     if (sports.visible) {
-                        item(key = "sports") { SportsShelf(sports, Edge, onWatchChannel, onSeeAllSports) }
+                        val index = if (resume.isNotEmpty()) 2 else 1
+                        item(key = "sports") { Box(show(index)) { SportsShelf(sports, Edge, onWatchChannel, onSeeAllSports) } }
                     }
                 }
             }
         }
     }
+}
+
+/** Home's sections scroll themselves into place (see [HomeScreen]), so focus alone doesn't scroll the page. */
+@OptIn(ExperimentalFoundationApi::class)
+private val StayPut = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
 
 /** The big card: the artwork, darkened on the left and at the bottom for the text over it. */
