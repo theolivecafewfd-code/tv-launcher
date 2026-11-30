@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -37,7 +38,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
@@ -56,6 +59,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import dev.wiptv.design.WiptvColors
 import dev.wiptv.design.WiptvShapes
+import dev.wiptv.design.WiptvType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
@@ -74,11 +78,9 @@ private const val DAY_MS = 24 * 60 * 60_000L
 /** How many days back the day pills (catch-up) go, besides today. */
 private const val DAYS_BACK = 7
 
-/** A channel's row in the guide, the logo tile at its start, and the gap between rows. */
-private val GridRowHeight = 54.dp
-private val LogoTileWidth = 112.dp
-private val LogoGap = 12.dp
-private val RowGap = 6.dp
+/** A channel's row in the guide, and the gap between rows. */
+private val GridRowHeight = 50.dp
+private val RowGap = 4.dp
 
 /** Midnight at the start of [time]'s day, on the TV's clock. */
 private fun startOfDay(time: Long): Long = Calendar.getInstance().apply {
@@ -124,13 +126,14 @@ class FullGuideStore(private val login: Login) {
 private fun halfHourOf(time: Long): Long = time - Math.floorMod(time, SLOT_MS)
 
 /**
- * The guide: day pills to jump back through the week (catch-up), what's highlighted, then the
- * group's channels down the left as logo tiles and their programmes across. It opens on
- * [startIndex]'s programme on now. One programme has focus (a white block): Left and Right move
- * through the day, Up and Down change channel at the same time of day (Up from the top row goes
- * to the day pills). OK on what's on now watches it full screen; on an earlier programme marked
- * ⟲ it replays it from the start (catch-up). Menu (≡) adds the channel to Favourites or takes it
- * off. Back is the caller's.
+ * The guide: day pills to jump back through the week (catch-up), the group's name and the times, then the
+ * group's channels down the left (number, small logo, name) and their programmes across as dark
+ * blocks. It opens on [startIndex]'s programme on now. One programme has focus (a white block):
+ * Left and Right move through the day, Up and Down change channel at the same time of day (Up
+ * from the top row goes to the day pills). The highlighted programme goes to [onSelect], for the
+ * panel beside the preview. OK on what's on now goes to [onWatch] (the caller previews it, then
+ * full screen); on an earlier programme marked ⟲ it replays it from the start (catch-up). Menu
+ * (≡) adds the channel to Favourites or takes it off. Back is the caller's.
  *
  * The whole grid is one focus target that moves its own highlight, so focus never gets lost
  * among programmes that scroll in and out of view. A change of [refocus] puts focus back on it
@@ -147,6 +150,11 @@ fun GuideGrid(
     onCatchUp: (Channel, Programme) -> Unit,
     onToggleFavourite: (Channel) -> Unit,
     modifier: Modifier = Modifier,
+    /** The group's name, above the channels (left of the times). */
+    title: String = "",
+    /** The channel in the preview: ▶ instead of its number. */
+    playingId: Long? = null,
+    onSelect: (Channel, Programme?) -> Unit = { _, _ -> },
     refocus: Int = 0,
 ) {
     val context = LocalContext.current
@@ -164,6 +172,7 @@ fun GuideGrid(
     fun programmeAt(list: List<Programme>?, time: Long) = list?.firstOrNull { it.start <= time && time < it.end }
     val channel = channels.getOrNull(row)
     val selected = channel?.let { programmeAt(store.programmes(it.id), anchor) }
+    LaunchedEffect(channel?.id, selected) { channel?.let { onSelect(it, selected) } }
 
     /** Scrolls the times so [time] is on screen, with a little of what's before it. */
     fun show(time: Long) {
@@ -230,13 +239,9 @@ fun GuideGrid(
             catchUp = channels.any { it.catchUp },
             onPick = ::goToDay,
         )
-        Spacer(Modifier.height(10.dp))
-        if (channel != null) {
-            DetailLine(channel = channel, programme = selected, loaded = store.programmes(channel.id) != null, now = now)
-            Spacer(Modifier.height(8.dp))
-        }
-        GridRuler(viewStart = viewStart, now = now)
         Spacer(Modifier.height(8.dp))
+        GridRuler(title = title, viewStart = viewStart, now = now)
+        Spacer(Modifier.height(4.dp))
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -297,6 +302,7 @@ fun GuideGrid(
                     now = now,
                     highlighted = if (index == row) selected else null,
                     rowActive = index == row,
+                    playing = ch.id == playingId,
                     favourite = ch.id in favouriteIds,
                 )
             }
@@ -342,53 +348,9 @@ private fun DayPills(today: Long, selectedDay: Long, catchUp: Boolean, onPick: (
     }
 }
 
-/** One line on the highlighted programme: title, day and times, what OK does, then its description. */
-@Composable
-private fun DetailLine(channel: Channel, programme: Programme?, loaded: Boolean, now: Long) {
-    Column(modifier = Modifier.fillMaxWidth().height(40.dp).padding(start = 4.dp)) {
-        if (programme == null) {
-            Text(
-                text = if (loaded) "No programme information for this time." else "Loading guide…",
-                style = TextStyle(fontSize = 13.sp, color = WiptvColors.quiet),
-            )
-            return@Column
-        }
-        val on = programme.isOn(now)
-        val left = if (on) " · ${((programme.end - now) / 60_000).coerceAtLeast(0)} min left" else ""
-        val action = when {
-            on -> "OK to watch"
-            programme.canCatchUp(channel, now) -> "⟲ OK to watch from the start"
-            programme.start > now -> "Starts at ${timeOf(programme.start)}"
-            else -> "No catch-up for this one"
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = programme.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = WiptvColors.text),
-            )
-            Text(
-                text = "${dayLabel(programme.start, now)} · ${timeRange(programme)}$left · $action",
-                maxLines = 1,
-                style = TextStyle(fontSize = 13.sp, color = WiptvColors.secondary),
-            )
-        }
-        if (programme.description.isNotBlank()) {
-            Text(
-                text = programme.description,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontSize = 13.sp, color = WiptvColors.quiet),
-            )
-        }
-    }
-}
-
 /** The times every half hour across, above the programmes, with an accent mark at now. */
 @Composable
-private fun GridRuler(viewStart: Long, now: Long) {
+private fun GridRuler(title: String, viewStart: Long, now: Long) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -404,10 +366,11 @@ private fun GridRuler(viewStart: Long, now: Long) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = dayLabel(viewStart, now),
+            text = title,
             maxLines = 1,
-            modifier = Modifier.width(LogoTileWidth + LogoGap).padding(start = 4.dp),
-            style = TextStyle(fontSize = 12.sp, color = WiptvColors.secondary),
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(ChannelCellWidth).padding(start = 12.dp, end = 10.dp),
+            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = WiptvColors.text),
         )
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
             val slots = (GRID_WINDOW_MS / SLOT_MS).toInt()
@@ -435,9 +398,10 @@ private fun GridRuler(viewStart: Long, now: Long) {
 }
 
 /**
- * One channel's row: its logo tile, then its programmes in the time on screen as rounded blocks.
- * The highlighted programme is white with dark text (focus); what's on now has an accent progress
- * bar. ★ (favourite) and ⟲ (catch-up) sit on the logo tile.
+ * One channel's row: the channel (number, small logo, name), then its programmes in the time on
+ * screen as dark blocks. The highlighted programme is white with dark text (focus), and the row
+ * it's in shows a short bright bar by the channel. ▶ (in the preview) and ★ (favourite) stay on
+ * the channel whatever has focus; what's on now has an accent progress bar.
  */
 @Composable
 private fun GridRow(
@@ -447,18 +411,31 @@ private fun GridRow(
     now: Long,
     highlighted: Programme?,
     rowActive: Boolean,
+    playing: Boolean,
     favourite: Boolean,
 ) {
     val label = remember(channel.name) { ChannelLabels.of(channel.name) }
     Row(
-        modifier = Modifier.fillMaxWidth().height(GridRowHeight),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(GridRowHeight)
+            .drawBehind {
+                if (rowActive) {
+                    val h = 24.dp.toPx()
+                    drawRoundRect(
+                        color = WiptvColors.rowFocusMarker,
+                        topLeft = Offset(0f, (size.height - h) / 2),
+                        size = Size(3.dp.toPx(), h),
+                        cornerRadius = CornerRadius(1.5.dp.toPx()),
+                    )
+                }
+            },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(LogoGap),
     ) {
-        LogoTile(channel = channel, label = label, active = rowActive, favourite = favourite)
+        ChannelCell(channel = channel, label = label, playing = playing, favourite = favourite)
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
             val viewEnd = viewStart + GRID_WINDOW_MS
-            val shown = programmes.orEmpty().filter { it.end > viewStart && it.start < viewEnd }
+            val shown = withoutOverlaps(programmes.orEmpty()).filter { it.end > viewStart && it.start < viewEnd }
             when {
                 programmes == null -> GridNote("Loading guide…")
                 shown.isEmpty() -> GridNote("No programme information")
@@ -475,53 +452,6 @@ private fun GridRow(
                     modifier = Modifier.offset(x = maxWidth * from).width(cellWidth).fillMaxHeight(),
                 )
             }
-        }
-    }
-}
-
-/** The channel's logo on a dark tile (its name if there's no logo), lighter on the row with focus. */
-@Composable
-private fun LogoTile(channel: Channel, label: ChannelLabel, active: Boolean, favourite: Boolean) {
-    var logoShown by remember(channel.logo) { mutableStateOf(false) }
-    Box(
-        modifier = Modifier
-            .width(LogoTileWidth)
-            .fillMaxHeight()
-            .background(if (active) WiptvColors.elevated else WiptvColors.surface, RoundedCornerShape(8.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (!logoShown) {
-            Text(
-                text = label.name,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp),
-                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = WiptvColors.secondary, textAlign = TextAlign.Center),
-            )
-        }
-        if (channel.logo != null) {
-            AsyncImage(
-                model = channel.logo,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                onSuccess = { logoShown = true },
-                onError = { logoShown = false },
-                modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
-            )
-        }
-        if (favourite) {
-            Text(
-                text = "★",
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 6.dp),
-                style = TextStyle(fontSize = 11.sp, color = WiptvColors.text),
-            )
-        }
-        if (channel.catchUp) {
-            Text(
-                text = "⟲",
-                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 3.dp, end = 6.dp),
-                style = TextStyle(fontSize = 11.sp, color = WiptvColors.quiet),
-            )
         }
     }
 }
@@ -602,5 +532,71 @@ private fun GridNote(text: String) {
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(text = text, style = TextStyle(fontSize = 13.sp, color = WiptvColors.quiet))
+    }
+}
+
+/**
+ * Next to the preview while the guide is open: the highlighted programme — its channel, title,
+ * day and times, description, and what OK does.
+ */
+@Composable
+fun GuideDetailPanel(channel: Channel, programme: Programme?, loaded: Boolean, now: Long, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (channel.logo != null) {
+                AsyncImage(
+                    model = channel.logo,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(width = 36.dp, height = 22.dp),
+                )
+            }
+            val label = remember(channel.name) { ChannelLabels.of(channel.name) }
+            Text(
+                text = "${channel.number} · ${label.name.uppercase()}",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+                style = TextStyle(fontSize = 12.sp, letterSpacing = 0.6.sp, color = WiptvColors.secondary),
+            )
+            label.quality?.let { QualityBadge(it) }
+            if (channel.catchUp) CatchUpBadge()
+        }
+        if (programme == null) {
+            Text(
+                text = if (loaded) "No programme information for this time." else "Loading guide…",
+                style = WiptvType.metadata.copy(color = WiptvColors.quiet),
+            )
+            return@Column
+        }
+        val on = programme.isOn(now)
+        Text(
+            text = programme.title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, color = WiptvColors.text),
+        )
+        val left = if (on) " · ${((programme.end - now) / 60_000).coerceAtLeast(0)} min left" else ""
+        Text(
+            text = "${dayLabel(programme.start, now)} · ${timeRange(programme)}$left",
+            style = TextStyle(fontSize = 13.sp, color = WiptvColors.secondary),
+        )
+        if (programme.description.isNotBlank()) {
+            Text(
+                text = programme.description,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = WiptvColors.secondary),
+            )
+        }
+        Text(
+            text = when {
+                on -> "OK to watch"
+                programme.canCatchUp(channel, now) -> "⟲ OK to watch from the start"
+                programme.start > now -> "Starts at ${timeOf(programme.start)}"
+                else -> "No catch-up for this one"
+            },
+            style = TextStyle(fontSize = 12.sp, color = WiptvColors.quiet),
+        )
     }
 }

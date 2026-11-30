@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -152,10 +153,9 @@ fun TimeRuler(windowStart: Long, modifier: Modifier = Modifier) {
  * One channel in the guide: number, logo and name, then its programmes across the next two hours.
  * The whole row is one focusable item; OK on it previews the channel (OK again goes full screen).
  *
- * No boxes: programmes sit straight on the row, told apart by a faint line where each starts, with
- * a hairline between rows. Focus is a soft fill across the whole row and a short bright bar at its
- * left edge, with no outline, glow or scaling. The channel in the preview keeps its ▶ and a
- * favourite its ★, whatever has focus.
+ * Programmes are dark blocks, like the full guide's. Focus is a soft fill across the whole row and
+ * a short bright bar at its left edge, and what's on now turns white with dark text. The channel
+ * in the preview keeps its ▶ and a favourite its ★, whatever has focus.
  */
 @Composable
 fun GuideRow(
@@ -187,63 +187,39 @@ fun GuideRow(
                 if (event.type == KeyEventType.KeyUp) action()
                 true
             }
-            .height(48.dp),
+            .height(52.dp),
         hairline = true,
         contentPadding = PaddingValues(0.dp),
         horizontalArrangement = Arrangement.Start,
     ) { focused ->
-        // How far the focus fill has faded in: the halo behind programme text follows it.
-        val marker by animateFloatAsState(if (focused) 1f else 0f, animationSpec = tween(120), label = "rowMarker")
         // Channel: number (▶ when it's in the preview), logo, name (★ when it's a favourite), quality.
         ChannelCell(channel = channel, label = label, playing = playing, favourite = favourite)
 
-        // Programmes, across the same width as the time ruler above.
-        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        // Programmes, across the same width as the time ruler above, as dark blocks. On the row
+        // with focus, what's on now turns white with dark text.
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
             val windowEnd = windowStart + WINDOW_MS
             val shown = withoutOverlaps(programmes.orEmpty()).filter { it.end > windowStart && it.start < windowEnd }
-
-            // The "now" line, drawn first so it passes behind the programme text.
-            val nowAt = (now - windowStart).toFloat() / WINDOW_MS
-            if (nowAt in 0f..1f) {
-                Box(
-                    modifier = Modifier
-                        .offset(x = maxWidth * nowAt)
-                        .width(2.dp)
-                        .fillMaxHeight()
-                        .padding(vertical = 4.dp)
-                        .background(WiptvColors.focus.copy(alpha = 0.55f), WiptvShapes.pill),
-                )
-            }
             when {
                 programmes == null -> GuideNote("Loading guide…")
                 shown.isEmpty() -> GuideNote("Programme information unavailable")
             }
-            // A soft edge in the row's own colour around programme text, so the now line fades
-            // out where it crosses the letters instead of cutting through them.
-            val halo = Shadow(color = lerp(WiptvColors.background, WiptvColors.rowFocus, marker), blurRadius = 8f)
             for (p in shown) {
                 val from = (maxOf(p.start, windowStart) - windowStart).toFloat() / WINDOW_MS
                 val to = (minOf(p.end, windowEnd) - windowStart).toFloat() / WINDOW_MS
                 val on = p.isOn(now)
+                val lit = focused && on
                 val cellWidth = (maxWidth * (to - from)).coerceAtLeast(2.dp)
-                // Room for text inside the cell's 10 dp side padding.
-                val room = cellWidth - 20.dp
+                // Room for text inside the block's 10 dp side padding (and its 4 dp gap).
+                val room = cellWidth - 24.dp
                 Box(
                     modifier = Modifier
                         .offset(x = maxWidth * from)
                         .width(cellWidth)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .padding(end = 4.dp, top = 3.dp, bottom = 3.dp)
+                        .background(if (lit) WiptvColors.focus else WiptvColors.surface, RoundedCornerShape(8.dp)),
                 ) {
-                    // A very faint line where a programme starts (not for one already running at the left edge).
-                    if (p.start > windowStart) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .width(1.dp)
-                                .fillMaxHeight(0.5f)
-                                .background(Color.White.copy(alpha = 0.08f)),
-                        )
-                    }
                     if (room >= 16.dp) {
                         Column(
                             modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp),
@@ -256,9 +232,12 @@ fun GuideRow(
                                 style = TextStyle(
                                     fontSize = 14.sp,
                                     lineHeight = 17.sp,
-                                    fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                                    color = if (on) WiptvColors.text else WiptvColors.secondary,
-                                    shadow = halo,
+                                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = when {
+                                        lit -> WiptvColors.onLight
+                                        on -> WiptvColors.text
+                                        else -> WiptvColors.secondary
+                                    },
                                 ),
                             )
                             // The time only when it fits: the full range for what's on, the start for later ones.
@@ -272,9 +251,35 @@ fun GuideRow(
                                     text = time,
                                     maxLines = 1,
                                     softWrap = false,
-                                    style = TextStyle(fontSize = 12.sp, lineHeight = 14.sp, color = WiptvColors.quiet, shadow = halo),
+                                    style = TextStyle(
+                                        fontSize = 12.sp,
+                                        lineHeight = 14.sp,
+                                        color = if (lit) WiptvColors.onLight.copy(alpha = 0.7f) else WiptvColors.quiet,
+                                    ),
                                 )
                             }
+                        }
+                    }
+                    // What's on now: how far through it is.
+                    if (on) {
+                        val progress = ((now - p.start).toFloat() / (p.end - p.start)).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(start = 10.dp, end = 10.dp, bottom = 4.dp)
+                                .height(2.dp)
+                                .background(
+                                    if (lit) WiptvColors.onLight.copy(alpha = 0.2f) else WiptvColors.elevated,
+                                    RoundedCornerShape(1.dp),
+                                ),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress)
+                                    .fillMaxHeight()
+                                    .background(if (lit) WiptvColors.onLight else WiptvColors.progress, RoundedCornerShape(1.dp)),
+                            )
                         }
                     }
                 }
