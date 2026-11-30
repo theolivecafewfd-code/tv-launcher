@@ -57,6 +57,9 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import dev.wiptv.design.Glass
+import dev.wiptv.design.ListRow
+import dev.wiptv.design.PivotScrolling
+import androidx.compose.ui.text.style.TextAlign
 import dev.wiptv.design.GlassPill
 import dev.wiptv.design.SectionRow
 import dev.wiptv.design.WiptvColors
@@ -82,10 +85,13 @@ private const val INFO_MS = 4_000L
 /**
  * Sports: a mini player at the top left and the focused match's details beside it, over a
  * photo of a floodlit pitch; below, the Premier League today and the next two days, a row of scoreboard
- * cards for each day. OK on a match plays the channel you chose for it in the mini player, or
- * opens the list of channels that might be showing it (choosing one plays it there); Menu (≡)
- * opens the list to change it. Up to the mini player and OK goes full screen; Back from full
- * screen comes back here with it still playing. Leaving the page stops it (one stream at a time).
+ * cards for each day. Beside the mini player, the score centre lists the games (today's with
+ * their scores, else the coming fixtures). OK on a match, a card or a score centre row, plays the
+ * channel you chose for it in the mini player, or opens the list of channels that might be
+ * showing it (each one tried plays there; OK again on it goes full screen); Menu (≡) opens the
+ * list to change it. A channel becomes the match's own once you go full screen on it. Up to the
+ * mini player and OK goes full screen; Back from full screen comes back here with it still
+ * playing. Leaving the page stops it (one stream at a time).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -144,10 +150,21 @@ fun SportsScreen(
         }
     }
 
-    // The match whose details show at the top: the focused card's, else the one playing.
+    // The focused card's match, lit in the score centre.
     var focusedId by remember { mutableStateOf<String?>(null) }
-    val shownMatch = all?.let { list ->
-        list.firstOrNull { it.id == focusedId } ?: list.firstOrNull { it.id == playingMatchId }
+
+    // Full screen; the channel playing becomes the match's own (OK on its card plays it next time).
+    fun openFullScreen() {
+        val match = all?.firstOrNull { it.id == playingMatchId }
+        val channel = live.channel
+        if (match != null && channel != null && !match.finished) sports.setPick(match, channel)
+        fullScreen = true
+    }
+
+    // OK on a game (a card or the score centre): its own channel, else the list to choose from.
+    fun open(match: Match) {
+        val picked = sports.picked[match.id]
+        if (picked != null && !match.notOnYet()) watch(match, picked) else choosing = match
     }
 
     // Focus starts on the first match.
@@ -203,9 +220,15 @@ fun SportsScreen(
                     live = live,
                     attached = !fullScreen,
                     waiting = pending != null,
-                    onOpen = { fullScreen = true },
+                    onOpen = { openFullScreen() },
                 )
-                MatchDetails(match = shownMatch, state = sports, playing = shownMatch?.id == playingMatchId, live = live)
+                ScoreCentre(
+                    matches = all,
+                    litId = focusedId,
+                    playingId = playingMatchId.takeIf { live.channel != null || pending != null },
+                    onOpen = { open(it) },
+                    onChoose = { choosing = it },
+                )
             }
 
             // The page scrolls by whole days, like Home: focus arriving in a day's row glides it to
@@ -285,8 +308,8 @@ fun SportsScreen(
             state = sports,
             onWatch = { watch(match, it) },
             onDismiss = { choosing = null },
-            playingId = live.channel?.id ?: pending?.id,
-            onFullScreen = { fullScreen = true },
+            playingId = if (playingMatchId == match.id) live.channel?.id ?: pending?.id else null,
+            onFullScreen = { openFullScreen() },
         )
     }
 
@@ -380,127 +403,6 @@ private fun MiniPlayer(live: LivePlayer, attached: Boolean, waiting: Boolean, on
 }
 
 /**
- * The details beside the mini player: both teams with their badges and records, and down the
- * right the kick-off (or the score and minute), the UK TV channels and your channel for it.
- */
-@Composable
-private fun MatchDetails(match: Match?, state: SportsRowState, playing: Boolean, live: LivePlayer) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .glass(WiptvShapes.card, Glass.Sheet),
-    ) {
-        if (match == null) {
-            Text(
-                text = "Highlight a game to see its details.",
-                modifier = Modifier.align(Alignment.Center),
-                style = WiptvType.hint.copy(color = WiptvColors.quiet),
-            )
-        } else {
-            MatchDetailsBody(match, state, playing, live)
-        }
-    }
-}
-
-@Composable
-private fun MatchDetailsBody(match: Match, state: SportsRowState, playing: Boolean, live: LivePlayer) {
-    Row(modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
-        Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-            DetailsTeam(match.home, match.live || match.finished)
-            Spacer(Modifier.height(10.dp))
-            DetailsTeam(match.away, match.live || match.finished)
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "Premier League  ·  " + dayTitle(match.day, LocalDate.now()).substringBefore("  ·"),
-                style = WiptvType.hint.copy(color = WiptvColors.quiet),
-            )
-        }
-        Box(Modifier.padding(horizontal = 16.dp).width(1.dp).fillMaxHeight().background(WiptvColors.border))
-        Column(modifier = Modifier.width(190.dp).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-            DetailsLabel(
-                when {
-                    match.live -> "LIVE"
-                    match.finished -> "RESULT"
-                    else -> "KICK-OFF"
-                },
-            )
-            Text(
-                text = when {
-                    match.live -> "${match.home.score ?: 0} : ${match.away.score ?: 0}  ·  ${match.clock}"
-                    match.finished -> "${match.home.score ?: 0} : ${match.away.score ?: 0}  ·  Full time"
-                    else -> kickOffTime(match.kickOff)
-                },
-                maxLines = 1,
-                style = WiptvType.body.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (match.live) WiptvColors.live else WiptvColors.text,
-                ),
-            )
-            state.listingFor(match)?.let { listing ->
-                DetailsLabel("ON TV")
-                Text(
-                    text = listing.channels.joinToString(", "),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = WiptvType.hint.copy(color = WiptvColors.text),
-                )
-            }
-            if (!match.finished) {
-                DetailsLabel(if (playing && live.channel != null) "PLAYING" else "YOUR CHANNEL")
-                val channel = if (playing) live.channel else state.picked[match.id] ?: state.channelFor[match.id]
-                Text(
-                    text = channel?.let { ChannelLabels.of(it.name).name } ?: "OK on the card to choose",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = WiptvType.hint.copy(color = if (channel != null) WiptvColors.text else WiptvColors.quiet),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DetailsTeam(side: Side, started: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-            if (side.logo != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).data(side.logo).size(90, 90).build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-        Text(
-            text = side.name,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 12.dp).weight(1f, fill = false),
-            style = WiptvType.body.copy(fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = WiptvColors.text),
-        )
-        val extra = if (started) side.score else side.record
-        if (extra != null) {
-            Text(
-                text = extra,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 10.dp),
-                style = WiptvType.metadata.copy(color = if (started) WiptvColors.text else WiptvColors.quiet),
-            )
-        }
-    }
-}
-
-@Composable
-private fun DetailsLabel(text: String) {
-    Text(
-        text = text,
-        modifier = Modifier.padding(top = 8.dp, bottom = 1.dp),
-        style = WiptvType.hint.copy(fontSize = 10.sp, letterSpacing = 1.sp, color = WiptvColors.quiet),
-    )
-}
-
-/**
  * Full screen: the same player, filling the screen. The match and channel show for a few
  * seconds (and again on OK). Back returns to the Sports page with the game still in the mini
  * player. The video sits in a plain Box, as on the page.
@@ -585,5 +487,160 @@ private fun dayTitle(day: LocalDate, today: LocalDate): String {
         today -> "Today  ·  $date"
         today.plusDays(1) -> "Tomorrow  ·  $date"
         else -> day.format(DateTimeFormatter.ofPattern("EEEE d MMM", Locale.UK))
+    }
+}
+
+/**
+ * The score centre beside the mini player: today's games in kick-off order, each as
+ * "LIVE 35'  Home [badge] 1 : 0 [badge] Away", or, on a day without games, the coming fixtures
+ * with their day and kick-off. It scrolls when there are more than fit. OK on a game does what OK
+ * on its card does; Menu (≡) opens its channel list. The focused card's game is lit (and scrolled
+ * to), and the one playing is marked ▶.
+ */
+@Composable
+private fun ScoreCentre(
+    matches: List<Match>?,
+    litId: String?,
+    playingId: String?,
+    onOpen: (Match) -> Unit,
+    onChoose: (Match) -> Unit,
+) {
+    val today = LocalDate.now()
+    val todays = matches.orEmpty().filter { it.day == today }.sortedBy { it.kickOff }
+    val fixtures = todays.isEmpty()
+    val board = if (fixtures) matches.orEmpty().filter { !it.finished }.sortedBy { it.kickOff } else todays
+    val list = rememberLazyListState()
+    // Follows the focused card, unless you're moving through the score centre itself.
+    var inside by remember { mutableStateOf(false) }
+    LaunchedEffect(litId, board.size) {
+        val index = board.indexOfFirst { it.id == litId }
+        if (index >= 0 && !inside && list.layoutInfo.totalItemsCount > index) list.animateScrollToItem(maxOf(0, index - 1))
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .glass(WiptvShapes.card, Glass.Sheet)
+            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+    ) {
+        Text(
+            text = if (fixtures) "FIXTURES" else "TODAY'S SCORES",
+            modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+            style = WiptvType.hint.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = WiptvColors.quiet),
+        )
+        when {
+            matches == null -> Text(
+                text = "Loading fixtures…",
+                modifier = Modifier.padding(start = 8.dp, top = 6.dp),
+                style = WiptvType.hint.copy(color = WiptvColors.quiet),
+            )
+            board.isEmpty() -> Text(
+                text = "No games in the next few days.",
+                modifier = Modifier.padding(start = 8.dp, top = 6.dp),
+                style = WiptvType.hint.copy(color = WiptvColors.quiet),
+            )
+            else -> PivotScrolling(pivot = 4.dp) {
+                LazyColumn(
+                    state = list,
+                    modifier = Modifier.fillMaxSize().onFocusChanged { inside = it.hasFocus },
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    items(board, key = { it.id }) { match ->
+                        ScoreLine(
+                            match = match,
+                            fixtures = fixtures,
+                            lit = match.id == litId,
+                            playing = match.id == playingId,
+                            onClick = { onOpen(match) },
+                            modifier = Modifier.onPreviewKeyEvent { event ->
+                                if (event.nativeKeyEvent.keyCode != AndroidKeyEvent.KEYCODE_MENU) return@onPreviewKeyEvent false
+                                if (event.type == KeyEventType.KeyUp) onChoose(match)
+                                true
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One game in the score centre: its state, the teams either side of the score (or kick-off). */
+@Composable
+private fun ScoreLine(match: Match, fixtures: Boolean, lit: Boolean, playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val started = match.live || match.finished
+    ListRow(
+        onClick = onClick,
+        modifier = modifier,
+        selected = lit,
+        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = when {
+                match.live -> "● ${match.clock}"
+                match.finished -> "FT"
+                fixtures -> dayTitle(match.day, LocalDate.now()).substringBefore("  ·").let { if (it.length > 9) it.take(3) else it }
+                else -> ""
+            },
+            maxLines = 1,
+            modifier = Modifier.width(64.dp),
+            style = WiptvType.hint.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (match.live) WiptvColors.live else WiptvColors.quiet,
+            ),
+        )
+        Text(
+            text = match.home.shortName,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
+            style = WiptvType.control.copy(fontSize = 15.sp, lineHeight = 19.sp, color = WiptvColors.text),
+        )
+        ScoreBadge(match.home.logo)
+        Text(
+            text = if (started) "${match.home.score ?: 0} : ${match.away.score ?: 0}" else kickOffTime(match.kickOff),
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(56.dp),
+            style = WiptvType.control.copy(
+                fontSize = if (started) 16.sp else 14.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = when {
+                    match.live -> WiptvColors.text
+                    match.finished -> WiptvColors.secondary
+                    else -> WiptvColors.secondary
+                },
+            ),
+        )
+        ScoreBadge(match.away.logo)
+        Text(
+            text = match.away.shortName,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+            style = WiptvType.control.copy(fontSize = 15.sp, lineHeight = 19.sp, color = WiptvColors.text),
+        )
+        Text(
+            text = if (playing) "▶" else "",
+            modifier = Modifier.width(14.dp),
+            style = WiptvType.hint.copy(fontSize = 12.sp, color = WiptvColors.accent),
+        )
+    }
+}
+
+@Composable
+private fun ScoreBadge(logo: String?) {
+    Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+        if (logo != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(logo).size(66, 66).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }

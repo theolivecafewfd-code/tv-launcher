@@ -568,7 +568,8 @@ internal fun kickOffTime(time: Long): String = SimpleDateFormat("HH:mm", Locale.
  *
  * With [onFullScreen] (the Sports page), the list stays open: OK plays the channel in the page's
  * mini player, which shows beside the panel undimmed, so you can try one after another; OK on the
- * one playing ([playingId]) goes full screen, and Back from there comes back to the list on it.
+ * one playing ([playingId]) goes full screen (which saves it for the match), and Back from there
+ * comes back to the list on it.
  */
 @Composable
 internal fun ChannelPanel(
@@ -634,10 +635,8 @@ internal fun ChannelPanel(
                         onClick = {
                             when {
                                 playing -> onFullScreen?.invoke()
-                                onFullScreen != null -> {
-                                    state.setPick(match, option.channel)
-                                    onWatch(option.channel)
-                                }
+                                // Only tried for now: it becomes the match's own once you go full screen on it.
+                                onFullScreen != null -> onWatch(option.channel)
                                 else -> {
                                     state.setPick(match, option.channel)
                                     onDismiss()
