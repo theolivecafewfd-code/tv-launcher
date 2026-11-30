@@ -2,7 +2,6 @@ package dev.wiptv.player
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,10 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -149,33 +144,6 @@ fun HomeScreen(
             }
         }
     }
-}
-
-/** How long Home takes to glide from one section to the next. */
-private const val GLIDE_MS = 450
-
-/**
- * Scrolls section [index] to the top (as far as the page goes) in one smooth, eased glide, rather
- * than the quick spring of animateScrollToItem, which looked like a jump on the stick.
- */
-private suspend fun LazyListState.glideTo(index: Int) {
-    val info = layoutInfo
-    val item = info.visibleItemsInfo.firstOrNull { it.index == index }
-    if (item == null) {
-        animateScrollToItem(index)
-        return
-    }
-    // Stop where the page ends rather than gliding into it, which would end with a bump.
-    val last = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 }
-    val room = last?.let { (it.offset + it.size + info.afterContentPadding - info.viewportEndOffset).coerceAtLeast(0) }
-    val distance = if (room != null && item.offset > room) room else item.offset
-    if (distance != 0) animateScrollBy(distance.toFloat(), tween(GLIDE_MS, easing = FastOutSlowInEasing))
-}
-
-/** Home's sections scroll themselves into place (see [HomeScreen]), so focus alone doesn't scroll the page. */
-@OptIn(ExperimentalFoundationApi::class)
-private val StayPut = object : BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
 
 /** The big card: the artwork, darkened on the left and at the bottom for the text over it. */

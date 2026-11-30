@@ -19,6 +19,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,7 +57,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import dev.wiptv.design.Glass
-import dev.wiptv.design.PivotScrolling
+import dev.wiptv.design.GlassPill
 import dev.wiptv.design.SectionRow
 import dev.wiptv.design.WiptvColors
 import dev.wiptv.design.WiptvShapes
@@ -81,6 +87,7 @@ private const val INFO_MS = 4_000L
  * opens the list to change it. Up to the mini player and OK goes full screen; Back from full
  * screen comes back here with it still playing. Leaving the page stops it (one stream at a time).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SportsScreen(
     login: Login,
@@ -92,6 +99,7 @@ fun SportsScreen(
     val all = sports.all
     val byDay = all.orEmpty().groupBy { it.day }
     var choosing by remember { mutableStateOf<Match?>(null) }
+    var choosingGroups by remember { mutableStateOf(false) }
 
     // The one player for the page: the mini player and full screen share it.
     val live = rememberLivePlayer()
@@ -153,6 +161,9 @@ fun SportsScreen(
         }
     }
 
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
     Box(modifier = Modifier.fillMaxSize().background(WiptvColors.background)) {
         // A floodlit pitch at grass level (photo: Jonathan Petersson on Unsplash, free under the
         // Unsplash License), under a dark mask so the cards and text stand out.
@@ -172,7 +183,16 @@ fun SportsScreen(
             ),
         )
         Column(modifier = Modifier.fillMaxSize().padding(top = 20.dp)) {
-            Box(modifier = Modifier.padding(horizontal = Edge)) { header() }
+            // The top menu, with Sports' own settings at the left: which channel groups to offer for every game.
+            Box(modifier = Modifier.padding(horizontal = Edge)) {
+                header()
+                GlassPill(
+                    text = "⚙  Channel groups" + if (sports.chosenGroups.isNotEmpty()) "  ·  ${sports.chosenGroups.size}" else "",
+                    onClick = { choosingGroups = true },
+                    loud = sports.chosenGroups.isNotEmpty(),
+                    modifier = Modifier.align(Alignment.CenterStart),
+                )
+            }
 
             // The mini player and the match's details.
             Row(
@@ -188,8 +208,11 @@ fun SportsScreen(
                 MatchDetails(match = shownMatch, state = sports, playing = shownMatch?.id == playingMatchId, live = live)
             }
 
-            PivotScrolling(pivot = 24.dp, upToTopBelow = 64.dp) {
+            // The page scrolls by whole days, like Home: focus arriving in a day's row glides it to
+            // the top, so its heading shows on the way back up.
+            CompositionLocalProvider(LocalBringIntoViewSpec provides StayPut) {
                 LazyColumn(
+                    state = list,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(top = 12.dp, bottom = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -203,13 +226,16 @@ fun SportsScreen(
                             )
                         }
                     }
+                    var index = if (all == null) 1 else 0
                     for (day in days) {
                         val matches = byDay[day].orEmpty()
                             .sortedWith(compareByDescending<Match> { it.live }.thenBy { it.kickOff })
                         if (matches.isEmpty()) continue
+                        val dayIndex = index++
                         item(key = "day:$day") {
                             val rowStart = rememberRowStart()
                             SectionRow(
+                                modifier = Modifier.onFocusChanged { if (it.hasFocus) scope.launch { list.glideTo(dayIndex) } },
                                 title = dayTitle(day, today),
                                 edge = Edge,
                                 contentStart = Edge,
@@ -247,8 +273,21 @@ fun SportsScreen(
         }
     }
 
+    if (choosingGroups) {
+        ChannelGroupsPanel(login = login, state = sports, onDismiss = { choosingGroups = false })
+    }
+
     choosing?.let { match ->
-        ChannelPanel(match = match, state = sports, onWatch = { watch(match, it) }, onDismiss = { choosing = null })
+        // The list stays open while you try channels in the mini player; OK again on the one
+        // playing goes full screen, and Back from there comes back to the list.
+        ChannelPanel(
+            match = match,
+            state = sports,
+            onWatch = { watch(match, it) },
+            onDismiss = { choosing = null },
+            playingId = live.channel?.id ?: pending?.id,
+            onFullScreen = { fullScreen = true },
+        )
     }
 
     if (fullScreen) {

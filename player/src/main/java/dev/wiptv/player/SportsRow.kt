@@ -50,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
@@ -94,6 +97,10 @@ class SportsRowState(
     /** The TV listings couldn't be read. */
     val listingsFailed: Boolean,
     val setPick: (Match, Channel) -> Unit,
+    /** The Live TV groups you chose to look in for every game ("Channel groups"). */
+    val chosenGroups: Set<String> = emptySet(),
+    /** Saves the groups and reads the channels and guides again. */
+    val setGroups: (Set<String>) -> Unit = {},
 ) {
     /** Home shows the row while there's a match today. */
     val visible: Boolean get() = !matches.isNullOrEmpty()
@@ -113,6 +120,7 @@ fun rememberSports(login: Login): SportsRowState {
     var pickedVersion by remember { mutableStateOf(0) }
     var listings by remember { mutableStateOf(SportsCache.listings) }
     var listingsFailed by remember { mutableStateOf(false) }
+    var chosenGroups by remember { mutableStateOf(prefs.groups()) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -156,15 +164,15 @@ fun rememberSports(login: Login): SportsRowState {
     // The guides are read when a game is live or within the hour, or when a panel asks for them.
     var guideWanted by remember { mutableStateOf(false) }
     val needGuide = guideWanted || matches.orEmpty().any { it.live || (!it.finished && !it.notOnYet()) }
-    LaunchedEffect(needGuide) {
+    LaunchedEffect(needGuide, chosenGroups) {
         if (!needGuide) return@LaunchedEffect
         while (true) {
             val kept = SportsCache.guide
-            if (kept != null && System.currentTimeMillis() - kept.loadedAt < SportsCache.GUIDE_KEEP_MS) {
+            if (kept != null && kept.chosenGroups == chosenGroups && System.currentTimeMillis() - kept.loadedAt < SportsCache.GUIDE_KEEP_MS) {
                 guide = kept
             } else {
                 try {
-                    guide = SportsCache.loadGuide(login) { partial -> guide = partial }
+                    guide = SportsCache.loadGuide(login, chosenGroups) { partial -> guide = partial }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -208,6 +216,16 @@ fun rememberSports(login: Login): SportsRowState {
         setPick = { m, channel ->
             prefs.setPick(m.id, channel, all.orEmpty().map { it.id }.toSet())
             pickedVersion++
+        },
+        chosenGroups = chosenGroups,
+        setGroups = { ids ->
+            if (ids != chosenGroups) {
+                prefs.setGroups(ids)
+                SportsCache.guide = null
+                guide = null
+                guideWanted = true
+                chosenGroups = ids
+            }
         },
     )
 }
@@ -547,18 +565,32 @@ internal fun kickOffTime(time: Long): String = SimpleDateFormat("HH:mm", Locale.
  * around kick-off first ("Showing this game"), then ones with football on, then your other sports
  * channels. Each row has the channel's logo and name, what's on at kick-off and its times. OK
  * remembers it for this match and watches it.
+ *
+ * With [onFullScreen] (the Sports page), the list stays open: OK plays the channel in the page's
+ * mini player, which shows beside the panel undimmed, so you can try one after another; OK on the
+ * one playing ([playingId]) goes full screen, and Back from there comes back to the list on it.
  */
 @Composable
-internal fun ChannelPanel(match: Match, state: SportsRowState, onWatch: (Channel) -> Unit, onDismiss: () -> Unit) {
+internal fun ChannelPanel(
+    match: Match,
+    state: SportsRowState,
+    onWatch: (Channel) -> Unit,
+    onDismiss: () -> Unit,
+    playingId: Long? = null,
+    onFullScreen: (() -> Unit)? = null,
+) {
     LaunchedEffect(Unit) { state.requestGuide() }
     if (match.finished || match.notOnYet()) {
         MatchInfoPanel(match, state, onDismiss)
         return
     }
-    val options = remember(match.id, state.guideReady, state.guideComplete, state.listingsReady) { state.options(match) }
+    val options = remember(match.id, state.guideReady, state.guideComplete, state.listingsReady, state.chosenGroups) { state.options(match) }
     val picked = state.picked[match.id]
-    // The one you chose before, or the best guess, at the top of the list.
-    val ordered = remember(options, picked) {
+    // The one you chose before, or the best guess, at the top of the list. Kept from when the
+    // panel opened, so trying channels doesn't reshuffle the list under you.
+    val firstPick = remember(match.id) { picked }
+    val ordered = remember(options, firstPick) {
+        val picked = firstPick
         val chosen = picked?.let { p -> options.firstOrNull { it.channel.id == p.id } ?: ChannelOption(p, null, "Your pick", showing = false) }
         listOfNotNull(chosen) + options.filter { it.channel.id != picked?.id }
     }
@@ -570,8 +602,8 @@ internal fun ChannelPanel(match: Match, state: SportsRowState, onWatch: (Channel
             delay(50)
         }
     }
-    SidePanel(onDismiss) {
-        PanelTitle(match, hint = "OK watches · Back closes")
+    SidePanel(onDismiss, clear = onFullScreen != null) {
+        PanelTitle(match, hint = if (onFullScreen != null) "OK plays it · OK again: full screen" else "OK watches · Back closes")
         state.listingFor(match)?.let { listing ->
             Text(
                 text = "On TV: " + listing.channels.joinToString(", "),
@@ -594,13 +626,24 @@ internal fun ChannelPanel(match: Match, state: SportsRowState, onWatch: (Channel
             )
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(ordered, key = { _, o -> o.channel.id }) { index, option ->
+                    val playing = onFullScreen != null && option.channel.id == playingId
                     ChannelOptionRow(
                         option = option,
                         chosen = option.channel.id == picked?.id,
+                        playing = playing,
                         onClick = {
-                            state.setPick(match, option.channel)
-                            onDismiss()
-                            onWatch(option.channel)
+                            when {
+                                playing -> onFullScreen?.invoke()
+                                onFullScreen != null -> {
+                                    state.setPick(match, option.channel)
+                                    onWatch(option.channel)
+                                }
+                                else -> {
+                                    state.setPick(match, option.channel)
+                                    onDismiss()
+                                    onWatch(option.channel)
+                                }
+                            }
                         },
                         modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
                     )
@@ -610,12 +653,19 @@ internal fun ChannelPanel(match: Match, state: SportsRowState, onWatch: (Channel
     }
 }
 
-/** The glass panel down the right of the screen, over a dimmed page. */
+/**
+ * The glass panel down the right of the screen, over a dimmed page; [clear] leaves the page
+ * nearly undimmed (the Sports channel list, so the mini player can be watched beside it).
+ */
 @Composable
-private fun SidePanel(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun SidePanel(onDismiss: () -> Unit, clear: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        if (clear) {
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+            SideEffect { window?.setDimAmount(0f) }
+        }
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+            Box(Modifier.weight(1f).fillMaxSize().background(Color.Black.copy(alpha = if (clear) 0.12f else 0.35f)))
             Column(
                 modifier = Modifier
                     .width(400.dp)
@@ -658,8 +708,8 @@ private fun MatchInfoPanel(match: Match, state: SportsRowState, onDismiss: () ->
     val listing = state.listingFor(match)
     val picked = state.picked[match.id]
     // Only channels that are about this game; not the "something sporty" fallbacks.
-    val yours = remember(match.id, state.guideReady, state.guideComplete, state.listingsReady) {
-        if (match.finished) emptyList() else state.options(match).filter { it.showing || it.tag == "Team channel" }
+    val yours = remember(match.id, state.guideReady, state.guideComplete, state.listingsReady, state.chosenGroups) {
+        if (match.finished) emptyList() else state.options(match).filter { it.showing || it.yours || it.tag == "Team channel" }
     }
     LaunchedEffect(yours.isNotEmpty()) {
         repeat(20) {
@@ -737,7 +787,7 @@ private fun PanelLabel(text: String) {
 }
 
 @Composable
-private fun ChannelOptionRow(option: ChannelOption, chosen: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ChannelOptionRow(option: ChannelOption, chosen: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, playing: Boolean = false) {
     ListRow(
         onClick = onClick,
         modifier = modifier,
@@ -760,17 +810,21 @@ private fun ChannelOptionRow(option: ChannelOption, chosen: Boolean, onClick: ()
         }
         Column(Modifier.weight(1f)) {
             Text(
-                text = (if (chosen) "✓ " else "") + ChannelLabels.of(option.channel.name).name,
+                text = (if (playing) "▶ " else if (chosen) "✓ " else "") + ChannelLabels.of(option.channel.name).name,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = WiptvType.control.copy(fontSize = 15.sp, lineHeight = 19.sp, color = WiptvColors.text),
             )
             val p = option.programme
             Text(
-                text = if (p == null) "Nothing in the guide at kick-off" else "${p.title}  ·  ${kickOffTime(p.start)}–${kickOffTime(p.end)}",
+                text = when {
+                    playing -> "In the mini player  ·  OK for full screen"
+                    p == null -> "Nothing in the guide at kick-off"
+                    else -> "${p.title}  ·  ${kickOffTime(p.start)}–${kickOffTime(p.end)}"
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = WiptvType.hint,
+                style = if (playing) WiptvType.hint.copy(color = WiptvColors.accent) else WiptvType.hint,
             )
         }
         Text(
@@ -791,5 +845,105 @@ private fun matchDay(match: Match): String {
         today -> "Today"
         today.plusDays(1) -> "Tomorrow"
         else -> match.day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE", Locale.UK))
+    }
+}
+
+/**
+ * Sports' "Channel groups": every Live TV group (your Live TV order, groups you've hidden there
+ * last), and OK ticks or unticks one. The channels in the groups you tick are offered for every
+ * game, after the ones that are definitely showing it. Back saves and closes.
+ */
+@Composable
+internal fun ChannelGroupsPanel(login: Login, state: SportsRowState, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var groups by remember { mutableStateOf<List<Group>?>(null) }
+    var hidden by remember { mutableStateOf(emptySet<String>()) }
+    var failed by remember { mutableStateOf(false) }
+    var ticked by remember { mutableStateOf(state.chosenGroups) }
+    LaunchedEffect(login) {
+        try {
+            val prefs = GroupPrefs(context)
+            val all = GroupPrefs.arrange(Xtream.liveGroups(login), prefs.order())
+            hidden = prefs.hidden()
+            groups = all.filter { it.id !in hidden } + all.filter { it.id in hidden }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = true
+        }
+    }
+    val close = {
+        state.setGroups(ticked)
+        onDismiss()
+    }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(groups != null) {
+        if (groups.isNullOrEmpty()) return@LaunchedEffect
+        repeat(20) {
+            if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect
+            delay(50)
+        }
+    }
+    SidePanel(close) {
+        Text(
+            text = "Channel groups",
+            modifier = Modifier.padding(start = 10.dp),
+            style = WiptvType.body.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
+        )
+        Text(
+            text = "Tick the groups to look in for every game. Their channels show after the ones " +
+                "showing it.  OK ticks · Back saves",
+            modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp),
+            style = WiptvType.hint,
+        )
+        val list = groups
+        when {
+            failed -> Text(
+                text = "Couldn't load your Live TV groups.",
+                modifier = Modifier.padding(start = 10.dp),
+                style = WiptvType.metadata.copy(color = WiptvColors.quiet),
+            )
+            list == null -> Text(
+                text = "Loading your Live TV groups…",
+                modifier = Modifier.padding(start = 10.dp),
+                style = WiptvType.metadata.copy(color = WiptvColors.quiet),
+            )
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                itemsIndexed(list, key = { _, g -> g.id }) { index, group ->
+                    val on = group.id in ticked
+                    Column {
+                        if (group.id in hidden && (index == 0 || list[index - 1].id !in hidden)) {
+                            PanelLabel("HIDDEN IN LIVE TV")
+                        }
+                        ListRow(
+                            onClick = { ticked = if (on) ticked - group.id else ticked + group.id },
+                            modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
+                            selected = on,
+                            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(WiptvShapes.small)
+                                    .background(if (on) WiptvColors.accent else WiptvColors.elevated),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (on) {
+                                    Text(text = "✓", style = WiptvType.hint.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WiptvColors.onLight))
+                                }
+                            }
+                            Text(
+                                text = group.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                                style = WiptvType.control.copy(fontSize = 15.sp, lineHeight = 19.sp, color = WiptvColors.text),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
