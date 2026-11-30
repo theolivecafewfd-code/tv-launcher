@@ -50,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
@@ -562,9 +565,20 @@ internal fun kickOffTime(time: Long): String = SimpleDateFormat("HH:mm", Locale.
  * around kick-off first ("Showing this game"), then ones with football on, then your other sports
  * channels. Each row has the channel's logo and name, what's on at kick-off and its times. OK
  * remembers it for this match and watches it.
+ *
+ * With [onFullScreen] (the Sports page), the list stays open: OK plays the channel in the page's
+ * mini player, which shows beside the panel undimmed, so you can try one after another; OK on the
+ * one playing ([playingId]) goes full screen, and Back from there comes back to the list on it.
  */
 @Composable
-internal fun ChannelPanel(match: Match, state: SportsRowState, onWatch: (Channel) -> Unit, onDismiss: () -> Unit) {
+internal fun ChannelPanel(
+    match: Match,
+    state: SportsRowState,
+    onWatch: (Channel) -> Unit,
+    onDismiss: () -> Unit,
+    playingId: Long? = null,
+    onFullScreen: (() -> Unit)? = null,
+) {
     LaunchedEffect(Unit) { state.requestGuide() }
     if (match.finished || match.notOnYet()) {
         MatchInfoPanel(match, state, onDismiss)
@@ -572,8 +586,11 @@ internal fun ChannelPanel(match: Match, state: SportsRowState, onWatch: (Channel
     }
     val options = remember(match.id, state.guideReady, state.guideComplete, state.listingsReady, state.chosenGroups) { state.options(match) }
     val picked = state.picked[match.id]
-    // The one you chose before, or the best guess, at the top of the list.
-    val ordered = remember(options, picked) {
+    // The one you chose before, or the best guess, at the top of the list. Kept from when the
+    // panel opened, so trying channels doesn't reshuffle the list under you.
+    val firstPick = remember(match.id) { picked }
+    val ordered = remember(options, firstPick) {
+        val picked = firstPick
         val chosen = picked?.let { p -> options.firstOrNull { it.channel.id == p.id } ?: ChannelOption(p, null, "Your pick", showing = false) }
         listOfNotNull(chosen) + options.filter { it.channel.id != picked?.id }
     }
@@ -585,8 +602,8 @@ internal fun ChannelPanel(match: Match, state: SportsRowState, onWatch: (Channel
             delay(50)
         }
     }
-    SidePanel(onDismiss) {
-        PanelTitle(match, hint = "OK watches · Back closes")
+    SidePanel(onDismiss, clear = onFullScreen != null) {
+        PanelTitle(match, hint = if (onFullScreen != null) "OK plays it · OK again: full screen" else "OK watches · Back closes")
         state.listingFor(match)?.let { listing ->
             Text(
                 text = "On TV: " + listing.channels.joinToString(", "),
@@ -609,13 +626,24 @@ internal fun ChannelPanel(match: Match, state: SportsRowState, onWatch: (Channel
             )
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(ordered, key = { _, o -> o.channel.id }) { index, option ->
+                    val playing = onFullScreen != null && option.channel.id == playingId
                     ChannelOptionRow(
                         option = option,
                         chosen = option.channel.id == picked?.id,
+                        playing = playing,
                         onClick = {
-                            state.setPick(match, option.channel)
-                            onDismiss()
-                            onWatch(option.channel)
+                            when {
+                                playing -> onFullScreen?.invoke()
+                                onFullScreen != null -> {
+                                    state.setPick(match, option.channel)
+                                    onWatch(option.channel)
+                                }
+                                else -> {
+                                    state.setPick(match, option.channel)
+                                    onDismiss()
+                                    onWatch(option.channel)
+                                }
+                            }
                         },
                         modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
                     )
@@ -625,12 +653,19 @@ internal fun ChannelPanel(match: Match, state: SportsRowState, onWatch: (Channel
     }
 }
 
-/** The glass panel down the right of the screen, over a dimmed page. */
+/**
+ * The glass panel down the right of the screen, over a dimmed page; [clear] leaves the page
+ * nearly undimmed (the Sports channel list, so the mini player can be watched beside it).
+ */
 @Composable
-private fun SidePanel(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun SidePanel(onDismiss: () -> Unit, clear: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        if (clear) {
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+            SideEffect { window?.setDimAmount(0f) }
+        }
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+            Box(Modifier.weight(1f).fillMaxSize().background(Color.Black.copy(alpha = if (clear) 0.12f else 0.35f)))
             Column(
                 modifier = Modifier
                     .width(400.dp)
@@ -752,7 +787,7 @@ private fun PanelLabel(text: String) {
 }
 
 @Composable
-private fun ChannelOptionRow(option: ChannelOption, chosen: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ChannelOptionRow(option: ChannelOption, chosen: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, playing: Boolean = false) {
     ListRow(
         onClick = onClick,
         modifier = modifier,
@@ -775,17 +810,21 @@ private fun ChannelOptionRow(option: ChannelOption, chosen: Boolean, onClick: ()
         }
         Column(Modifier.weight(1f)) {
             Text(
-                text = (if (chosen) "✓ " else "") + ChannelLabels.of(option.channel.name).name,
+                text = (if (playing) "▶ " else if (chosen) "✓ " else "") + ChannelLabels.of(option.channel.name).name,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = WiptvType.control.copy(fontSize = 15.sp, lineHeight = 19.sp, color = WiptvColors.text),
             )
             val p = option.programme
             Text(
-                text = if (p == null) "Nothing in the guide at kick-off" else "${p.title}  ·  ${kickOffTime(p.start)}–${kickOffTime(p.end)}",
+                text = when {
+                    playing -> "In the mini player  ·  OK for full screen"
+                    p == null -> "Nothing in the guide at kick-off"
+                    else -> "${p.title}  ·  ${kickOffTime(p.start)}–${kickOffTime(p.end)}"
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = WiptvType.hint,
+                style = if (playing) WiptvType.hint.copy(color = WiptvColors.accent) else WiptvType.hint,
             )
         }
         Text(

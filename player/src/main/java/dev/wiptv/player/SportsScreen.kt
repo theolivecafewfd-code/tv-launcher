@@ -278,7 +278,16 @@ fun SportsScreen(
     }
 
     choosing?.let { match ->
-        ChannelPanel(match = match, state = sports, onWatch = { watch(match, it) }, onDismiss = { choosing = null })
+        // The list stays open while you try channels in the mini player; OK again on the one
+        // playing goes full screen, and Back from there comes back to the list.
+        ChannelPanel(
+            match = match,
+            state = sports,
+            onWatch = { watch(match, it) },
+            onDismiss = { choosing = null },
+            playingId = live.channel?.id ?: pending?.id,
+            onFullScreen = { fullScreen = true },
+        )
     }
 
     if (fullScreen) {
