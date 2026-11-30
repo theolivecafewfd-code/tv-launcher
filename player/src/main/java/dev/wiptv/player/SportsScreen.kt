@@ -57,6 +57,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import dev.wiptv.design.Glass
+import dev.wiptv.design.GlassPill
 import dev.wiptv.design.SectionRow
 import dev.wiptv.design.WiptvColors
 import dev.wiptv.design.WiptvShapes
@@ -98,6 +99,7 @@ fun SportsScreen(
     val all = sports.all
     val byDay = all.orEmpty().groupBy { it.day }
     var choosing by remember { mutableStateOf<Match?>(null) }
+    var choosingGroups by remember { mutableStateOf(false) }
 
     // The one player for the page: the mini player and full screen share it.
     val live = rememberLivePlayer()
@@ -181,7 +183,16 @@ fun SportsScreen(
             ),
         )
         Column(modifier = Modifier.fillMaxSize().padding(top = 20.dp)) {
-            Box(modifier = Modifier.padding(horizontal = Edge)) { header() }
+            // The top menu, with Sports' own settings at the left: which channel groups to offer for every game.
+            Box(modifier = Modifier.padding(horizontal = Edge)) {
+                header()
+                GlassPill(
+                    text = "⚙  Channel groups" + if (sports.chosenGroups.isNotEmpty()) "  ·  ${sports.chosenGroups.size}" else "",
+                    onClick = { choosingGroups = true },
+                    loud = sports.chosenGroups.isNotEmpty(),
+                    modifier = Modifier.align(Alignment.CenterStart),
+                )
+            }
 
             // The mini player and the match's details.
             Row(
@@ -260,6 +271,10 @@ fun SportsScreen(
                 }
             }
         }
+    }
+
+    if (choosingGroups) {
+        ChannelGroupsPanel(login = login, state = sports, onDismiss = { choosingGroups = false })
     }
 
     choosing?.let { match ->
