@@ -21,10 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +34,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.focusGroup
@@ -110,13 +107,15 @@ internal object LiveGroupPrefs {
 private class WatchList(val channels: List<Channel>, val groupId: String, val groupName: String, val start: Int)
 
 /**
- * Channels (Live TV): groups on the left, and the group's channels as a grid of logo tiles, each
- * with what's on now, how far through it is and how long is left. OK on a tile watches it full
- * screen; Menu (≡) adds it to (or removes it from) Favourites. Nothing plays on this page.
+ * Live TV: groups on the left; on the right, a small preview with what's on, and below it the
+ * group's channels as a simple two-hour guide. Moving around leaves the preview alone: OK on a
+ * channel previews it, and OK again on the channel in the preview goes full screen. Play/Pause,
+ * or OK on the preview itself, also goes full screen from anywhere. Menu (≡) on a channel adds
+ * it to (or removes it from) Favourites.
  *
- * The guide (TV guide, at the top of the groups) is part of this screen too: the group's channels
- * against the day, with day pills to go back through the week for catch-up. OK there watches full
- * screen as well.
+ * The full guide (TV guide, at the top of the groups, or Right on a channel) is part of this
+ * screen too: the preview stays at the top, and below it the group's channels against the day,
+ * with day pills to go back through the week for catch-up.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -173,6 +172,9 @@ fun LiveScreen(
         ).show()
     }
 
+    // The group the preview's channel was picked from, so full screen can change channel within it.
+    var previewSource by remember { mutableStateOf<Pair<String, List<Channel>>?>(null) }
+
     val live = rememberLivePlayer()
     val guide = remember(login) { GuideStore(login) }
     val now = rememberNow()
@@ -183,7 +185,7 @@ fun LiveScreen(
     var pendingFocus by remember { mutableStateOf<Long?>(LastWatched.channel(context)) }
 
     val groupList = rememberLazyListState()
-    val channelGrid = rememberLazyGridState()
+    val channelList = rememberLazyListState()
     var sortByName by remember { mutableStateOf(LastWatched.sortByName(context)) }
     /** A group's channels in the order chosen with Sort. */
     fun arrange(list: List<Channel>): List<Channel> =
@@ -247,8 +249,10 @@ fun LiveScreen(
     fun groupName(id: String?): String =
         if (id == FAVOURITES_ID) "Favourites" else groups?.firstOrNull { it.id == id }?.name.orEmpty()
 
-    // The guide: the channel it opened on. A past programme playing from it is catch-up.
+    // The full guide: the channel it opened on, and the programme highlighted in it (for the
+    // panel beside the preview). A past programme playing from it is catch-up.
     var gridFrom by remember { mutableStateOf<Channel?>(null) }
+    var gridPick by remember { mutableStateOf<Pair<Channel, Programme?>?>(null) }
     // Bumped to give the guide its focus back after full screen or catch-up.
     var guideFocus by remember { mutableIntStateOf(0) }
     val fullGuide = remember(login) { FullGuideStore(login) }
@@ -264,21 +268,36 @@ fun LiveScreen(
         if (list.isEmpty()) return@LaunchedEffect
         val last = LastWatched.channel(context)
         val from = list.firstOrNull { it.id == last } ?: list.first()
+        gridPick = from to null
         gridFrom = from
     }
 
     // Opening a channel from the launcher: nothing else starts playing meanwhile.
     var opening by remember { mutableStateOf(openChannel != null) }
 
-    /** Full screen on [channel], changing channel within the group you're in. */
-    fun watch(channel: Channel) {
-        val list = channels?.takeIf { l -> l.any { it.id == channel.id } } ?: listOf(channel)
-        watching = WatchList(
-            list,
-            selectedGroup ?: channel.groupId,
-            groupName(selectedGroup ?: channel.groupId),
-            list.indexOfFirst { it.id == channel.id }.coerceAtLeast(0),
-        )
+    // When Live TV opens, the preview picks up the last channel you watched.
+    LaunchedEffect(channels) {
+        if (live.channel != null || opening) return@LaunchedEffect
+        val last = LastWatched.channel(context)
+        val list = channels ?: return@LaunchedEffect
+        list.firstOrNull { it.id == last }?.let {
+            previewSource = (selectedGroup ?: "") to list
+            live.play(login, format, it)
+        }
+    }
+
+    /** Full screen for whatever's in the preview, changing channel within the group it came from. */
+    fun watchPreview() {
+        val current = live.channel ?: return
+        val (groupId, list) = previewSource?.takeIf { (_, l) -> l.any { it.id == current.id } }
+            ?: (current.groupId to listOf(current))
+        watching = WatchList(list, groupId, groupName(groupId), list.indexOfFirst { it.id == current.id }.coerceAtLeast(0))
+    }
+
+    /** OK on a channel: into the preview; OK again on the one already in the preview goes full screen. */
+    fun preview(channel: Channel, from: List<Channel>) {
+        previewSource = (selectedGroup ?: "") to from
+        if (live.channel?.id == channel.id) watchPreview() else live.play(login, format, channel)
     }
 
     /** Replays a past programme from the start (catch-up), from the full guide. */
@@ -318,15 +337,16 @@ fun LiveScreen(
         } catch (e: Exception) {
             null
         }?.takeIf { l -> l.any { it.id == id } }?.let(::arrange) ?: listOf(channel)
+        previewSource = channel.groupId to list
         watching = WatchList(list, channel.groupId, groupName(channel.groupId), list.indexOfFirst { it.id == id }.coerceAtLeast(0))
         opening = false
     }
 
-    // One stream at a time, and none hidden: nothing plays on this page, so once full screen
-    // closes the stream stops.
-    val idle = watching == null && catchUp == null && !opening
-    LaunchedEffect(idle) {
-        if (idle) live.stop()
+    // Whatever's in the preview: load its guide for the panel, and remember it for next time.
+    LaunchedEffect(live.channel?.id) {
+        val channel = live.channel ?: return@LaunchedEffect
+        LastWatched.save(context, channel)
+        guide.ensure(channel)
     }
 
     // Put the focus somewhere sensible: that channel if it's in the list, else the selected group.
@@ -338,7 +358,7 @@ fun LiveScreen(
         delay(50)
         val index = channels?.indexOfFirst { it.id == target } ?: -1
         if (index >= 0) {
-            channelGrid.scrollToItem(index)
+            channelList.scrollToItem((index - 3).coerceAtLeast(0))
             delay(50)
             if (runCatching { requesterFor(target).requestFocus() }.isSuccess) {
                 pendingFocus = null
@@ -353,6 +373,17 @@ fun LiveScreen(
         modifier = Modifier
             .fillMaxSize()
             .wiptvBackground()
+            .onPreviewKeyEvent { event ->
+                // Play/Pause goes full screen on the preview from anywhere on this screen.
+                val key = event.nativeKeyEvent.keyCode
+                val isPlay = key == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || key == android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+                if (isPlay && live.channel != null && watching == null && catchUp == null) {
+                    if (event.type == KeyEventType.KeyUp) watchPreview()
+                    true
+                } else {
+                    false
+                }
+            }
             .padding(start = 32.dp, end = 32.dp, top = 20.dp),
     ) {
       Column(modifier = Modifier.fillMaxSize()) {
@@ -477,56 +508,59 @@ fun LiveScreen(
             }
 
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                // The preview, and next to it what's highlighted in the full guide, or what's on
+                // in the preview.
+                Row(modifier = Modifier.height(136.dp)) {
+                    Preview(live = live, attached = watching == null, onClick = ::watchPreview)
+                    Spacer(Modifier.width(16.dp))
+                    val pick = gridPick
+                    if (gridFrom != null && pick != null) {
+                        GuideDetailPanel(
+                            channel = pick.first,
+                            programme = pick.second,
+                            loaded = fullGuide.programmes(pick.first.id) != null,
+                            now = now,
+                            modifier = Modifier.weight(1f).padding(top = 2.dp),
+                        )
+                    } else {
+                        NowPanel(
+                            channel = live.channel,
+                            programmes = live.channel?.let { guide.programmes(it.id) },
+                            now = now,
+                            modifier = Modifier.weight(1f).padding(top = 2.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+
                 val from = gridFrom
                 if (from != null) {
-                // The guide: the group, how many channels and the time, then the grid itself.
+                // The full guide: this group's channels, a week back to tomorrow.
                 val gridChannels = channels.orEmpty().ifEmpty { listOf(from) }
-                Row(
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = groupName(selectedGroup).ifBlank { "Guide" },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = WiptvColors.text),
-                    )
-                    Text(
-                        text = "${gridChannels.size} channel${if (gridChannels.size == 1) "" else "s"} · Today, ${timeOf(now)}",
-                        maxLines = 1,
-                        modifier = Modifier.padding(bottom = 2.dp),
-                        style = TextStyle(fontSize = 13.sp, color = WiptvColors.quiet),
-                    )
-                    Spacer(Modifier.weight(1f))
-                    KeyHints(listOf("OK watch", "≡ favourite", "Back to Channels"))
-                }
                 GuideGrid(
                     channels = gridChannels,
                     startIndex = gridChannels.indexOfFirst { it.id == from.id }.coerceAtLeast(0),
                     store = fullGuide,
                     now = now,
                     favouriteIds = favouriteIds,
-                    onWatch = ::watch,
+                    title = groupName(selectedGroup).ifBlank { "Guide" },
+                    playingId = live.channel?.id,
+                    onSelect = { channel, programme -> gridPick = channel to programme },
+                    onWatch = { channel -> preview(channel, gridChannels) },
                     onCatchUp = ::startCatchUp,
                     onToggleFavourite = { toggleFavourite(it) },
                     refocus = guideFocus,
                     modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                 )
                 } else {
-                // The selected group's channels, as a grid of logo tiles.
-                Row(
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                // The selected group's channels, as a guide.
+                Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         text = groupName(selectedGroup),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = WiptvColors.text),
+                        modifier = Modifier.padding(start = 16.dp).width(ChannelCellWidth - 16.dp),
+                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = WiptvColors.text),
                     )
                     Text(
                         text = when {
@@ -536,48 +570,51 @@ fun LiveScreen(
                             channels.isEmpty() && selectedGroup == FAVOURITES_ID ->
                                 "No favourites yet. Press Menu (≡) on a channel to add it."
                             channels.isEmpty() -> "No channels in this group"
-                            channels.size == 1 -> "1 channel"
-                            else -> "${channels.size} channels"
+                            else -> ""
                         },
                         maxLines = 1,
-                        modifier = Modifier.padding(bottom = 2.dp),
-                        style = TextStyle(fontSize = 13.sp, color = if (channelsError != null) Palette.warn else WiptvColors.quiet),
+                        modifier = Modifier.weight(1f),
+                        style = TextStyle(fontSize = 12.sp, color = if (channelsError != null) Palette.warn else WiptvColors.quiet),
                     )
                     if (!channels.isNullOrEmpty()) {
-                        Spacer(Modifier.weight(1f))
-                        KeyHints(listOf("OK watch", "≡ favourite"))
+                        KeyHints(listOf("OK preview", "▶ guide", "≡ favourite"))
                     }
                 }
+                Spacer(Modifier.height(4.dp))
+                TimeRuler(windowStart = guideStart(now))
                 // A row that's partly off screen settles at the top, so whole rows show.
                 PivotScrolling(pivot = 6.dp) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(4),
-                        state = channelGrid,
+                    LazyColumn(
+                        state = channelList,
                         modifier = Modifier
                             .weight(1f)
                             .focusProperties {
                                 enter = {
                                     val last = selectedGroup?.let { lastChannelInGroup[it] }
                                     val visible = last != null &&
-                                        channelGrid.layoutInfo.visibleItemsInfo.any { it.key == last }
+                                        channelList.layoutInfo.visibleItemsInfo.any { it.key == last }
                                     if (visible) requesterFor(last!!) else FocusRequester.Default
                                 }
                             }
                             .focusGroup(),
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp, start = 4.dp, end = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp, start = 4.dp, end = 4.dp),
                     ) {
-                        gridItemsIndexed(channels.orEmpty(), key = { _, c -> c.id }) { _, channel ->
-                            // Each tile loads its own guide as it comes on screen, and again every half hour.
+                        itemsIndexed(channels.orEmpty(), key = { _, c -> c.id }) { _, channel ->
+                            // Each row loads its own guide as it comes on screen, and again every half hour.
                             LaunchedEffect(channel.id, now / (30 * 60_000L)) { guide.ensure(channel) }
-                            ChannelTile(
+                            GuideRow(
                                 channel = channel,
                                 programmes = guide.programmes(channel.id),
+                                windowStart = guideStart(now),
                                 now = now,
+                                playing = live.channel?.id == channel.id,
                                 favourite = channel.id in favouriteIds,
-                                onClick = { watch(channel) },
+                                onClick = { preview(channel, channels.orEmpty()) },
                                 onMenu = { toggleFavourite(channel) },
+                                onGuide = {
+                                    gridPick = channel to null
+                                    gridFrom = channel
+                                },
                                 modifier = Modifier
                                     .focusRequester(requesterFor(channel.id))
                                     .onFocusChanged { focus ->
@@ -597,12 +634,15 @@ fun LiveScreen(
     BackHandler(enabled = gridFrom != null && watching == null && catchUp == null) {
         pendingFocus = gridFrom?.id
         gridFrom = null
+        gridPick = null
     }
 
     catchUp?.let { (channel, point) ->
         val finish: () -> Unit = {
             catchUp = null
-            // Back to the guide, where you were.
+            // Back to the guide, where you were, with the preview playing live again.
+            previewSource = (selectedGroup ?: "") to (channels?.takeIf { l -> l.any { it.id == channel.id } } ?: listOf(channel))
+            live.play(login, format, channel)
             guideFocus++
         }
         VodPlayerScreen(
@@ -646,7 +686,11 @@ fun LiveScreen(
             onChannel = { LastWatched.save(context, it) },
             onClose = { last, groupId ->
                 watching = null
-                // Back in the guide, on the group and channel you finished on.
+                // The preview carries on with the channel you finished on.
+                if (groupId.isNotEmpty()) {
+                    val list = if (groupId == FAVOURITES_ID) favourites else channelsByGroup[groupId]
+                    previewSource = groupId to (list?.let(::arrange) ?: listOf(last))
+                }
                 if (gridFrom != null) {
                     // Back in the guide, where you were.
                     guideFocus++
@@ -751,137 +795,54 @@ internal fun MenuItem(
 }
 
 /**
- * One channel in the grid: its logo on a dark tile (the name stands in until the logo loads, or
- * if there isn't one), then how far through the current programme it is, the channel's name, and
- * what's on with the time left. Focus is a bright outline round the tile; a favourite has a ★.
+ * The small picture at the top, with loading and error notes over it. It can be highlighted
+ * (Up from the top of the guide), and OK on it goes full screen.
+ *
+ * The video can't sit inside a TV "Surface" (the picture goes black, only sound plays), so the
+ * highlight is a plain border drawn over the picture instead.
  */
 @Composable
-private fun ChannelTile(
-    channel: Channel,
-    programmes: List<Programme>?,
-    now: Long,
-    favourite: Boolean,
-    onClick: () -> Unit,
-    onMenu: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val label = remember(channel.name) { ChannelLabels.of(channel.name) }
-    val shape = RoundedCornerShape(10.dp)
-    var logoShown by remember(channel.logo) { mutableStateOf(false) }
-    val current = programmes?.firstOrNull { it.isOn(now) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Surface(
-            onClick = onClick,
-            modifier = modifier
-                .fillMaxWidth()
-                .height(92.dp)
-                // The remote's Menu (≡) button: adds the channel to Favourites, or takes it off.
-                // Play/Pause watches it, like OK.
-                .onPreviewKeyEvent { event ->
-                    val action = when (event.nativeKeyEvent.keyCode) {
-                        android.view.KeyEvent.KEYCODE_MENU -> onMenu
-                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> onClick
-                        else -> null
-                    } ?: return@onPreviewKeyEvent false
-                    if (event.type == KeyEventType.KeyUp) action()
-                    true
-                },
-            shape = ClickableSurfaceDefaults.shape(shape = shape),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = WiptvColors.surface,
-                contentColor = WiptvColors.secondary,
-                focusedContainerColor = WiptvColors.elevated,
-                focusedContentColor = WiptvColors.text,
-            ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f),
-            border = focusOutline(shape, width = 3.dp),
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (!logoShown) {
-                    Text(
-                        text = label.name,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-                    )
-                }
-                if (channel.logo != null) {
-                    AsyncImage(
-                        model = channel.logo,
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        onSuccess = { logoShown = true },
-                        onError = { logoShown = false },
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
-                    )
-                }
-                if (favourite) {
-                    Text(
-                        text = "★",
-                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp),
-                        style = TextStyle(fontSize = 13.sp, color = WiptvColors.text),
-                    )
-                }
+private fun Preview(live: LivePlayer, attached: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(17.dp)
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .size(width = 242.dp, height = 136.dp)
+            .background(WiptvColors.surface, WiptvShapes.panel)
+            .padding(3.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { event ->
+                val key = event.nativeKeyEvent.keyCode
+                val isOk = key == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                    key == android.view.KeyEvent.KEYCODE_ENTER ||
+                    key == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                if (isOk && event.type == KeyEventType.KeyUp) onClick()
+                isOk
             }
+            .focusable()
+            .clip(shape)
+            .background(androidx.compose.ui.graphics.Color.Black),
+    ) {
+        PlayerSurface(live, attached = attached, modifier = Modifier.fillMaxSize())
+        val note = when {
+            live.channel == null -> "Press OK on a channel to preview it"
+            live.error != null -> live.error
+            live.buffering -> "Loading…"
+            else -> null
         }
-        // How far through what's on now.
-        if (current != null) {
-            val progress = ((now - current.start).toFloat() / (current.end - current.start)).coerceIn(0f, 1f)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .background(WiptvColors.elevated, RoundedCornerShape(2.dp)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .background(WiptvColors.progress, RoundedCornerShape(2.dp)),
-                )
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (note != null) {
             Text(
-                text = label.name,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = WiptvColors.text),
+                text = note,
+                maxLines = 3,
+                modifier = Modifier.align(Alignment.Center).padding(12.dp),
+                style = TextStyle(
+                    fontSize = 12.sp,
+                    color = if (live.error != null && live.channel != null) Palette.warn else Palette.quiet,
+                ),
             )
-            label.quality?.let { QualityBadge(it) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = when {
-                    current != null -> current.title
-                    programmes == null -> "Loading…"
-                    else -> "No information"
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-                style = TextStyle(fontSize = 12.sp, color = if (current != null) WiptvColors.secondary else WiptvColors.quiet),
-            )
-            if (current != null) {
-                Text(
-                    text = timeLeft(current.end - now),
-                    maxLines = 1,
-                    style = TextStyle(fontSize = 12.sp, color = WiptvColors.secondary),
-                )
-            }
+        if (focused) {
+            Box(modifier = Modifier.matchParentSize().border(3.dp, WiptvColors.focus, shape))
         }
-    }
-}
-
-/** "24m left", "1h 10m left". */
-private fun timeLeft(millis: Long): String {
-    val minutes = (millis / 60_000).coerceAtLeast(0)
-    val hours = minutes / 60
-    return when {
-        hours == 0L -> "${minutes}m left"
-        minutes % 60 == 0L -> "${hours}h left"
-        else -> "${hours}h ${minutes % 60}m left"
     }
 }
