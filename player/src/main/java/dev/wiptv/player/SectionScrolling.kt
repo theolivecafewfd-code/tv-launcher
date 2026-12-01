@@ -38,3 +38,21 @@ internal suspend fun LazyListState.glideTo(index: Int) {
 internal val StayPut = object : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
+
+/**
+ * The ordinary scroll-into-view: just far enough that the focused row fits. For lists that open
+ * over a [StayPut] page (a dialog takes on the page it's opened from), which would otherwise never
+ * scroll as focus moves down them.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+internal val JustInView = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val trailing = offset + size
+        return when {
+            offset >= 0f && trailing <= containerSize -> 0f
+            offset < 0f && trailing > containerSize -> 0f
+            kotlin.math.abs(offset) < kotlin.math.abs(trailing - containerSize) -> offset
+            else -> trailing - containerSize
+        }
+    }
+}
