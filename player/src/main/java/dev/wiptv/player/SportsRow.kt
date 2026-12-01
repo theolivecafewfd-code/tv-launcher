@@ -662,13 +662,19 @@ internal fun ChannelPanel(
     }
     val options = remember(match.id, state.guideReady, state.guideComplete, state.listingsReady, state.chosenGroups) { state.options(match) }
     val picked = state.picked[match.id]
-    // The one you chose before, or the best guess, at the top of the list. Kept from when the
-    // panel opened, so trying channels doesn't reshuffle the list under you.
+    // Suggestions first, then your groups. The one you chose before goes to the top of whichever
+    // set it's in. Kept from when the panel opened, so trying channels doesn't reshuffle the list.
     val firstPick = remember(match.id) { picked }
     val ordered = remember(options, firstPick) {
         val picked = firstPick
         val chosen = picked?.let { p -> options.firstOrNull { it.channel.id == p.id } ?: ChannelOption(p, null, "Your pick", showing = false) }
-        listOfNotNull(chosen) + options.filter { it.channel.id != picked?.id }
+        (listOfNotNull(chosen) + options.filter { it.channel.id != picked?.id }).sortedBy { option ->
+            when (option.tag) {
+                "Your groups", "Your pick" -> 1
+                "Sports channel" -> 2
+                else -> 0
+            }
+        }
     }
     val first = remember { FocusRequester() }
     LaunchedEffect(ordered.isNotEmpty()) {
