@@ -62,12 +62,11 @@ import dev.wiptv.design.ListRow
 import dev.wiptv.design.PivotScrolling
 import androidx.compose.ui.text.style.TextAlign
 import dev.wiptv.design.GlassPill
-import dev.wiptv.design.SectionRow
+import dev.wiptv.design.SectionHeading
 import dev.wiptv.design.WiptvColors
 import dev.wiptv.design.WiptvShapes
 import dev.wiptv.design.WiptvType
 import dev.wiptv.design.glass
-import dev.wiptv.design.rememberRowStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.time.LocalDate
@@ -75,6 +74,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val Edge = 32.dp
+
+/** The space between the two cards in a row. */
+private val CardGap = 16.dp
+
+/** A day's games in the order they're shown: those being played first, then by kick-off. */
+private fun ordered(matches: List<Match>): List<Match> =
+    matches.sortedWith(compareByDescending<Match> { it.live }.thenBy { it.kickOff })
 
 /** The mini player at the top left (16:9). */
 private val MiniHeight = 176.dp
@@ -85,8 +91,8 @@ private const val INFO_MS = 4_000L
 
 /**
  * Sports: a mini player at the top left and the focused match's details beside it, over a
- * photo of a floodlit pitch; below, the Premier League today and the next two days, a row of scoreboard
- * cards for each day. Beside the mini player, the score centre lists the games (today's with
+ * photo of a floodlit pitch; below, the Premier League today and the next two days, each day's
+ * scoreboard cards two to a row (no scrolling sideways; Down goes on to the next row or day). Beside the mini player, the score centre lists the games (today's with
  * their scores, else the coming fixtures). OK on a match, a card or a score centre row, plays the
  * channel you chose for it in the mini player, or opens the list of channels that might be
  * showing it (each one tried plays there; OK again on it goes full screen); Menu (≡) opens the
@@ -170,7 +176,7 @@ fun SportsScreen(
 
     // Focus starts on the first match.
     val first = remember { FocusRequester() }
-    val firstMatch = days.firstNotNullOfOrNull { byDay[it]?.firstOrNull() }?.id
+    val firstMatch = days.firstNotNullOfOrNull { ordered(byDay[it].orEmpty()).firstOrNull() }?.id
     LaunchedEffect(firstMatch) {
         if (firstMatch == null) return@LaunchedEffect
         repeat(20) {
@@ -250,33 +256,46 @@ fun SportsScreen(
                             )
                         }
                     }
+                    // Each day's games, two cards to a row: the day's heading sits over its first
+                    // row, and a row arriving in focus glides to the top.
                     var index = if (all == null) 1 else 0
                     for (day in days) {
-                        val matches = byDay[day].orEmpty()
-                            .sortedWith(compareByDescending<Match> { it.live }.thenBy { it.kickOff })
-                        if (matches.isEmpty()) continue
-                        val dayIndex = index++
-                        item(key = "day:$day") {
-                            val rowStart = rememberRowStart()
-                            SectionRow(
-                                modifier = Modifier.onFocusChanged { if (it.hasFocus) scope.launch { list.glideTo(dayIndex) } },
-                                title = dayTitle(day, today),
-                                edge = Edge,
-                                contentStart = Edge,
-                                spacing = 14.dp,
-                                rowModifier = rowStart.rowModifier(matches.first().id),
-                            ) {
-                                items(matches, key = { it.id }) { match ->
-                                    MatchCard(
-                                        match = match,
-                                        state = sports,
-                                        onWatch = { watch(match, it) },
-                                        onChoose = { choosing = match },
-                                        label = null,
-                                        modifier = rowStart.card(match.id)
-                                            .onFocusChanged { if (it.hasFocus) focusedId = match.id else if (focusedId == match.id) focusedId = null }
-                                            .then(if (match.id == firstMatch) Modifier.focusRequester(first) else Modifier),
-                                    )
+                        val pairs = ordered(byDay[day].orEmpty()).chunked(2)
+                        pairs.forEachIndexed { row, pair ->
+                            val rowIndex = index++
+                            item(key = "day:$day:$row") {
+                                var active by remember { mutableStateOf(false) }
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().onFocusChanged {
+                                        active = it.hasFocus
+                                        if (it.hasFocus) scope.launch { list.glideTo(rowIndex) }
+                                    },
+                                ) {
+                                    if (row == 0) {
+                                        Box(Modifier.padding(start = Edge, end = Edge, bottom = 8.dp)) {
+                                            SectionHeading(dayTitle(day, today), active)
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = Edge),
+                                        horizontalArrangement = Arrangement.spacedBy(CardGap),
+                                    ) {
+                                        for (match in pair) {
+                                            MatchCard(
+                                                match = match,
+                                                state = sports,
+                                                onWatch = { watch(match, it) },
+                                                onChoose = { choosing = match },
+                                                label = null,
+                                                large = true,
+                                                modifier = Modifier.weight(1f)
+                                                    .onFocusChanged { if (it.hasFocus) focusedId = match.id else if (focusedId == match.id) focusedId = null }
+                                                    .then(if (match.id == firstMatch) Modifier.focusRequester(first) else Modifier),
+                                            )
+                                        }
+                                        // An odd game out keeps a card's width, not the whole row.
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
@@ -590,7 +609,7 @@ private fun ScoreLine(match: Match, fixtures: Boolean, lit: Boolean, playing: Bo
             style = WiptvType.hint.copy(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (match.live) WiptvColors.live else WiptvColors.quiet,
+                color = if (match.live) WiptvColors.liveGame else WiptvColors.quiet,
             ),
         )
         Text(
