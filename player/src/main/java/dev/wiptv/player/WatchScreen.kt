@@ -137,6 +137,9 @@ fun WatchScreen(
     var sleptOut by remember { mutableStateOf(false) }
     // The key that turned the sleep timer off is only that: its release does nothing else.
     var swallowRelease by remember { mutableStateOf(false) }
+    // OK acts when it's let go, not when it's pressed: a panel or list opened on the press would
+    // otherwise get the release and pick its first entry straight away, closing it again.
+    var okPressed by remember { mutableStateOf(false) }
     val coveredNow by rememberUpdatedState(covered)
     val controls = remember(channel.catchUp) {
         LiveControl.entries.filter { it != LiveControl.RESTART || channel.catchUp }
@@ -361,6 +364,29 @@ fun WatchScreen(
                         }
                         return@onPreviewKeyEvent true
                     }
+                    val ok = key == AndroidKeyEvent.KEYCODE_DPAD_CENTER || key == AndroidKeyEvent.KEYCODE_ENTER ||
+                        key == AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
+                    if (ok && overlay == Overlay.NONE) {
+                        if (event.type == KeyEventType.KeyDown) {
+                            if (event.nativeKeyEvent.repeatCount == 0) okPressed = true
+                        } else if (event.type == KeyEventType.KeyUp && okPressed) {
+                            okPressed = false
+                            when {
+                                // Stopped by the sleep timer: OK plays the channel again.
+                                sleptOut -> {
+                                    sleptOut = false
+                                    live.play(login, format, channel)
+                                    infoTick++
+                                }
+                                onButtons && showInfo -> use(lit)
+                                else -> {
+                                    onButtons = true
+                                    infoTick++
+                                }
+                            }
+                        }
+                        return@onPreviewKeyEvent true
+                    }
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (overlay) {
                         // The lists handle their own up and down; left and right move between them.
@@ -376,27 +402,8 @@ fun WatchScreen(
                         }
                         Overlay.NONE -> {
                             val buttons = onButtons && showInfo
-                            val firstPress = event.nativeKeyEvent.repeatCount == 0
                             when (key) {
-                                // Stopped by the sleep timer: OK plays the channel again.
-                                AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
-                                AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                                    if (firstPress) {
-                                        when {
-                                            sleptOut -> {
-                                                sleptOut = false
-                                                live.play(login, format, channel)
-                                                infoTick++
-                                            }
-                                            buttons -> use(lit)
-                                            else -> {
-                                                onButtons = true
-                                                infoTick++
-                                            }
-                                        }
-                                    }
-                                    true
-                                }
+                                // (OK is handled above, when it's let go.)
                                 // On the buttons, Up and Down leave them; otherwise they change channel.
                                 AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN ->
                                     if (buttons) {

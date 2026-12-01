@@ -132,6 +132,8 @@ fun VodPlayerScreen(
     var showOverlay by remember { mutableStateOf(true) }
     // On the round buttons (Up) rather than the progress bar, and which one.
     var onButtons by remember { mutableStateOf(false) }
+    // OK pressed on the player itself (not in a panel), waiting to be let go.
+    var okPressed by remember { mutableStateOf(false) }
     var button by remember { mutableStateOf(PlayerControl.PLAY) }
     // A short note in the panel ("No subtitles in this one"), for a few seconds.
     var note by remember { mutableStateOf<String?>(null) }
@@ -365,8 +367,26 @@ fun VodPlayerScreen(
                 .onPreviewKeyEvent { event ->
                     // A panel has the remote while it's open.
                     if (panelOpen) return@onPreviewKeyEvent false
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     val code = event.nativeKeyEvent.keyCode
+                    // OK acts when it's let go, so a panel it opens doesn't get the release and pick
+                    // its first entry straight away.
+                    val ok = code == AndroidKeyEvent.KEYCODE_DPAD_CENTER || code == AndroidKeyEvent.KEYCODE_ENTER ||
+                        code == AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
+                    if (ok && event.type == KeyEventType.KeyUp) {
+                        if (okPressed) {
+                            okPressed = false
+                            when {
+                                // On the round buttons: that button.
+                                (showOverlay || !playing) && onButtons -> use(button)
+                                // Skip intro or Play Next showing: that.
+                                showSkip -> skipIntro()
+                                showNext -> ended()
+                                else -> togglePlay()
+                            }
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     if (code == AndroidKeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
                     // In the sleep timer's last minute, any key means "still watching".
                     if (SleepTimer.endingSoon(now)) {
@@ -378,18 +398,10 @@ fun VodPlayerScreen(
                     val visible = showOverlay || !playing
                     val firstPress = event.nativeKeyEvent.repeatCount == 0
                     when (code) {
+                        // OK: remembered here, acted on when it's let go (above).
                         AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
                         AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            if (firstPress) {
-                                when {
-                                    // On the round buttons: that button.
-                                    visible && onButtons -> use(button)
-                                    // Skip intro or Play Next showing: that.
-                                    showSkip -> skipIntro()
-                                    showNext -> ended()
-                                    else -> togglePlay()
-                                }
-                            }
+                            if (firstPress) okPressed = true
                             true
                         }
                         AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
