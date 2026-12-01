@@ -94,8 +94,11 @@ object WiptvColors {
     val error = Color(0xFFFFB8B4)
     val progress = accent
 
-    /** Live sport: the LIVE badge and the match minute. */
+    /** Live TV's LIVE badge (red, like a broadcast). */
     val live = Color(0xFFF0545C)
+
+    /** A game in play (Sports): the green LIVE pill on its card and the match minute. */
+    val liveGame = Color(0xFF22A35A)
 
     /** A focused list row (guide, episodes): a subtle raised fill and a short pale bar on the left. */
     val rowFocus = elevated
