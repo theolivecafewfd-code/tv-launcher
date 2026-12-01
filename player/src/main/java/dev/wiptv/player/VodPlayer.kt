@@ -537,7 +537,7 @@ fun VodPlayerScreen(
 
             if (sleepOpen) {
                 SleepPanel(
-                    isEpisode = seriesId != null,
+                    endLabel = if (seriesId != null) "End of this episode" else "End of this film",
                     onChoose = { minutes ->
                         when (minutes) {
                             null -> SleepTimer.off()
@@ -626,7 +626,7 @@ object SleepTimer {
 }
 
 /** 4K, 1080p, 720p or SD, from the picture's height. */
-private fun qualityOf(height: Int): String? = when {
+internal fun qualityOf(height: Int): String? = when {
     height >= 1800 -> "4K"
     height >= 1000 -> "1080p"
     height >= 700 -> "720p"
@@ -807,7 +807,7 @@ private fun Knob(fraction: Float, big: Boolean) {
 
 /** One of the panel's round buttons: white with a dark symbol when highlighted, grey otherwise. */
 @Composable
-private fun RoundButton(glyph: PlayerGlyph, lit: Boolean, size: Int, marked: Boolean = false) {
+internal fun RoundButton(glyph: PlayerGlyph, lit: Boolean, size: Int, marked: Boolean = false) {
     Box(
         modifier = Modifier
             .size(size.dp)
@@ -827,11 +827,11 @@ private fun RoundButton(glyph: PlayerGlyph, lit: Boolean, size: Int, marked: Boo
     }
 }
 
-private enum class PlayerGlyph { BACK, PLAY, PAUSE, AUDIO, SUBTITLES, SKIP, SLEEP }
+internal enum class PlayerGlyph { BACK, PLAY, PAUSE, AUDIO, SUBTITLES, SKIP, SLEEP, RESTART, LIST, GUIDE, TROPHY, SLIDERS }
 
 /** The panel's small symbols, drawn on a 24-unit square. */
 @Composable
-private fun Glyph(glyph: PlayerGlyph, color: Color, modifier: Modifier) {
+internal fun Glyph(glyph: PlayerGlyph, color: Color, modifier: Modifier) {
     Canvas(modifier = modifier) {
         val u = size.minDimension / 24f
         fun p(x: Float, y: Float) = Offset(x * u, y * u)
@@ -876,16 +876,54 @@ private fun Glyph(glyph: PlayerGlyph, color: Color, modifier: Modifier) {
                 val bite = Path().apply { addOval(Rect(p(9f, 0f), Size(16f * u, 16f * u))) }
                 drawPath(Path.combine(PathOperation.Difference, disc, bite), color)
             }
+            PlayerGlyph.RESTART -> {
+                // An open circle turning back on itself (↺), its arrowhead at the top right.
+                drawArc(color, -60f, 300f, false, topLeft = p(4f, 4f), size = Size(16f * u, 16f * u), style = line)
+                drawPath(Path().apply { moveTo(13.6f * u, 3.6f * u); lineTo(17.6f * u, 2.6f * u); lineTo(15.4f * u, 7.6f * u); close() }, color)
+            }
+            PlayerGlyph.LIST -> {
+                for (y in listOf(7f, 12f, 17f)) {
+                    drawCircle(color, radius = 1.4f * u, center = p(5f, y))
+                    drawLine(color, p(9f, y), p(20f, y), strokeWidth = 2f * u, cap = StrokeCap.Round)
+                }
+            }
+            PlayerGlyph.GUIDE -> {
+                // A calendar.
+                drawRoundRect(color, topLeft = p(4f, 5f), size = Size(16f * u, 15f * u), cornerRadius = CornerRadius(2f * u, 2f * u), style = line)
+                drawLine(color, p(4f, 10f), p(20f, 10f), strokeWidth = 2f * u)
+                drawLine(color, p(8.5f, 3f), p(8.5f, 6.5f), strokeWidth = 2f * u, cap = StrokeCap.Round)
+                drawLine(color, p(15.5f, 3f), p(15.5f, 6.5f), strokeWidth = 2f * u, cap = StrokeCap.Round)
+            }
+            PlayerGlyph.TROPHY -> {
+                drawPath(
+                    Path().apply {
+                        moveTo(7f * u, 4f * u); lineTo(17f * u, 4f * u); lineTo(17f * u, 9.5f * u)
+                        cubicTo(17f * u, 13.5f * u, 14.5f * u, 15f * u, 12f * u, 15f * u)
+                        cubicTo(9.5f * u, 15f * u, 7f * u, 13.5f * u, 7f * u, 9.5f * u); close()
+                    },
+                    color, style = line,
+                )
+                drawArc(color, 90f, 180f, false, topLeft = p(3.5f, 5.5f), size = Size(6f * u, 6f * u), style = line)
+                drawArc(color, -90f, 180f, false, topLeft = p(14.5f, 5.5f), size = Size(6f * u, 6f * u), style = line)
+                drawLine(color, p(12f, 15f), p(12f, 19.5f), strokeWidth = 2f * u)
+                drawLine(color, p(8f, 20f), p(16f, 20f), strokeWidth = 2f * u, cap = StrokeCap.Round)
+            }
+            PlayerGlyph.SLIDERS -> {
+                for ((y, x) in listOf(7f to 15f, 12f to 9f, 17f to 13f)) {
+                    drawLine(color, p(4f, y), p(20f, y), strokeWidth = 2f * u, cap = StrokeCap.Round)
+                    drawCircle(color, radius = 2.6f * u, center = p(x, y))
+                }
+            }
         }
     }
 }
 
 /**
- * The sleep timer's choices, over the right of the picture: off, a number of minutes, or the end
- * of what's playing; the current one ticked. OK picks one; Back closes it.
+ * The sleep timer's choices, over the right of the picture: off, a number of minutes, or (with
+ * [endLabel]) the end of what's playing; the current one ticked. OK picks one; Back closes it.
  */
 @Composable
-private fun SleepPanel(isEpisode: Boolean, onChoose: (Int?) -> Unit, modifier: Modifier = Modifier) {
+internal fun SleepPanel(endLabel: String?, onChoose: (Int?) -> Unit, modifier: Modifier = Modifier) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         repeat(20) {
@@ -905,8 +943,7 @@ private fun SleepPanel(isEpisode: Boolean, onChoose: (Int?) -> Unit, modifier: M
         45 to "45 minutes",
         60 to "1 hour",
         90 to "1 hour 30 minutes",
-        SLEEP_AT_END to if (isEpisode) "End of this episode" else "End of this film",
-    )
+    ) + listOfNotNull(endLabel?.let { SLEEP_AT_END to it })
     Column(
         modifier = modifier
             .width(320.dp)

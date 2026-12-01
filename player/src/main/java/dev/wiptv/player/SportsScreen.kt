@@ -26,6 +26,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -498,12 +499,14 @@ private fun dayTitle(day: LocalDate, today: LocalDate): String {
  * to), and the one playing is marked ▶.
  */
 @Composable
-private fun ScoreCentre(
+internal fun ScoreCentre(
     matches: List<Match>?,
     litId: String?,
     playingId: String?,
     onOpen: (Match) -> Unit,
     onChoose: (Match) -> Unit,
+    /** Put on the first game, for a panel that starts there. */
+    first: FocusRequester? = null,
 ) {
     val today = LocalDate.now()
     val todays = matches.orEmpty().filter { it.day == today }.sortedBy { it.kickOff }
@@ -544,14 +547,14 @@ private fun ScoreCentre(
                     modifier = Modifier.fillMaxSize().onFocusChanged { inside = it.hasFocus },
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
-                    items(board, key = { it.id }) { match ->
+                    itemsIndexed(board, key = { _, m -> m.id }) { index, match ->
                         ScoreLine(
                             match = match,
                             fixtures = fixtures,
                             lit = match.id == litId,
                             playing = match.id == playingId,
                             onClick = { onOpen(match) },
-                            modifier = Modifier.onPreviewKeyEvent { event ->
+                            modifier = (if (index == 0 && first != null) Modifier.focusRequester(first) else Modifier).onPreviewKeyEvent { event ->
                                 if (event.nativeKeyEvent.keyCode != AndroidKeyEvent.KEYCODE_MENU) return@onPreviewKeyEvent false
                                 if (event.type == KeyEventType.KeyUp) onChoose(match)
                                 true

@@ -640,10 +640,13 @@ fun LiveScreen(
     catchUp?.let { (channel, point) ->
         val finish: () -> Unit = {
             catchUp = null
-            // Back to the guide, where you were, with the preview playing live again.
-            previewSource = (selectedGroup ?: "") to (channels?.takeIf { l -> l.any { it.id == channel.id } } ?: listOf(channel))
             live.play(login, format, channel)
-            guideFocus++
+            // Back to the guide, where you were, with the preview playing live again; or, from
+            // full screen (Play from start), back to the channel live there.
+            if (watching == null) {
+                previewSource = (selectedGroup ?: "") to (channels?.takeIf { l -> l.any { it.id == channel.id } } ?: listOf(channel))
+                guideFocus++
+            }
         }
         VodPlayerScreen(
             start = point,
@@ -684,6 +687,19 @@ fun LiveScreen(
             isFavourite = { channel -> favourites.any { it.id == channel.id } },
             onToggleFavourite = ::toggleFavourite,
             onChannel = { LastWatched.save(context, it) },
+            onPlayFromStart = ::startCatchUp,
+            covered = catchUp != null,
+            // The full guide, on the channel you were watching.
+            onGuide = { last, groupId ->
+                watching = null
+                if (groupId.isNotEmpty()) {
+                    val list = if (groupId == FAVOURITES_ID) favourites else channelsByGroup[groupId]
+                    previewSource = groupId to (list?.let(::arrange) ?: listOf(last))
+                    selectedGroup = groupId
+                }
+                gridPick = last to null
+                gridFrom = last
+            },
             onClose = { last, groupId ->
                 watching = null
                 // The preview carries on with the channel you finished on.

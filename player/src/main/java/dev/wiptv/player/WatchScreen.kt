@@ -15,11 +15,6 @@ import dev.wiptv.design.ListRow
 import dev.wiptv.design.glass
 import dev.wiptv.design.WiptvShapes
 import dev.wiptv.design.Glass
-import dev.wiptv.design.WiptvType
-import dev.wiptv.design.WiptvColors
-import dev.wiptv.design.PlaybackProgress
-import dev.wiptv.design.PlaybackPanel
-import dev.wiptv.design.KeyHints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -34,11 +29,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,7 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,11 +58,17 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import coil.compose.AsyncImage
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import kotlinx.coroutines.delay
 
 /** What's over the picture: nothing, a group's channels, or the list of groups. */
 private enum class Overlay { NONE, CHANNELS, GROUPS }
+
+/** A panel opened from the buttons. */
+private enum class LivePanel { SPORT, SLEEP, AUDIO, SUBTITLES }
 
 /** A group of channels to play through: its id, name and channels. */
 class ChannelGroup(val id: String, val name: String, val channels: List<Channel>)
@@ -77,8 +79,12 @@ class ChannelGroup(val id: String, val name: String, val channels: List<Channel>
  * - Left opens the group's channel list over the picture; Left again shows the groups, so you can
  *   pick a channel from any group. OK on a channel switches to it.
  * - Right jumps back to the channel you were on before, whichever group it's in.
- * - OK shows the channel info. Menu (≡) adds the channel (or the one highlighted in the list) to
- *   Favourites, or takes it off. Back returns to the guide with the channel still in the preview.
+ * - OK shows the channel's details with the buttons along the bottom (Play from start on catch-up
+ *   channels, Channels, Guide, Sport, Sleep timer, Audio, Subtitles): Left and Right move along
+ *   them, OK uses one, Up, Down or Back leave them. They hide after a few seconds.
+ * - Menu (≡) adds the channel (or the one highlighted in the list) to Favourites, or takes it off.
+ * - Back returns to the guide with the channel still in the preview.
+ * The sleep timer stops the stream when it runs out; OK starts it again.
  */
 @Composable
 fun WatchScreen(
@@ -98,6 +104,12 @@ fun WatchScreen(
     onToggleFavourite: (Channel) -> Unit,
     onChannel: (Channel) -> Unit,
     onClose: (Channel, String) -> Unit,
+    /** Plays [Programme] (on now) from its start, as catch-up, over this screen. */
+    onPlayFromStart: (Channel, Programme) -> Unit = { _, _ -> },
+    /** Leaves full screen for the full guide on this channel (and its group's id). */
+    onGuide: (Channel, String) -> Unit = { _, _ -> },
+    /** Something (catch-up) is playing over this screen; the remote comes back when it's gone. */
+    covered: Boolean = false,
 ) {
     // The channel highlighted in the channel list overlay, for Menu (≡).
     var highlightedInList by remember { mutableStateOf<Channel?>(null) }
@@ -115,6 +127,66 @@ fun WatchScreen(
     fun groupRequesterFor(id: String) = groupRequesters.getOrPut(id) { FocusRequester() }
     val channels = group.channels
     val channel = channels[index.coerceIn(0, channels.lastIndex)]
+
+    // The buttons: whether one is highlighted, and which.
+    var onButtons by remember { mutableStateOf(false) }
+    var button by remember { mutableStateOf(LiveControl.CHANNELS) }
+    var panel by remember { mutableStateOf<LivePanel?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    // Stopped by the sleep timer: nothing streams until OK.
+    var sleptOut by remember { mutableStateOf(false) }
+    // The key that turned the sleep timer off is only that: its release does nothing else.
+    var swallowRelease by remember { mutableStateOf(false) }
+    val coveredNow by rememberUpdatedState(covered)
+    val controls = remember(channel.catchUp) {
+        LiveControl.entries.filter { it != LiveControl.RESTART || channel.catchUp }
+    }
+    val lit = if (button in controls) button else LiveControl.CHANNELS
+
+    // The languages and subtitles in the stream, and the picture's size, as they change.
+    var tracks by remember { mutableStateOf(live.exo.currentTracks) }
+    var videoHeight by remember { mutableIntStateOf(live.exo.videoSize.height) }
+    DisposableEffect(live) {
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(newTracks: Tracks) {
+                tracks = newTracks
+            }
+
+            override fun onVideoSizeChanged(size: VideoSize) {
+                videoHeight = size.height
+            }
+        }
+        live.exo.addListener(listener)
+        // A timer left from earlier doesn't carry into Live TV; leaving it turns the timer off.
+        SleepTimer.off()
+        onDispose {
+            live.exo.removeListener(listener)
+            SleepTimer.off()
+        }
+    }
+
+    // The sleep timer: when it runs out, the stream stops (one stream, and none while you sleep).
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            // Catch-up over this screen stops itself.
+            if (!coveredNow && SleepTimer.expired()) {
+                SleepTimer.off()
+                panel = null
+                onButtons = false
+                sleptOut = true
+                live.stop()
+            }
+        }
+    }
+
+    // A note (such as "No subtitles on this channel") shows for a few seconds.
+    LaunchedEffect(note) {
+        if (note != null) {
+            delay(3000)
+            note = null
+        }
+    }
 
     // The group shown in the channel list overlay, which can differ from the one playing
     // while you browse other groups.
@@ -147,6 +219,7 @@ fun WatchScreen(
 
     // Play the current channel whenever it changes (nothing restarts if it's already playing).
     LaunchedEffect(channel.id) {
+        sleptOut = false
         live.play(login, format, channel)
         onChannel(channel)
         infoTick++
@@ -166,15 +239,50 @@ fun WatchScreen(
         }
     }
 
-    // The info bar shows for a few seconds after a change or an OK press.
-    LaunchedEffect(infoTick) {
+    // The details show for a few seconds after a change or a key, longer on the buttons; they
+    // stay while a panel is open.
+    LaunchedEffect(infoTick, panel) {
+        if (panel != null) return@LaunchedEffect
         showInfo = true
-        delay(4000)
+        delay(if (onButtons) 8000 else 4000)
         showInfo = false
+        onButtons = false
+    }
+
+    fun closePanel() {
+        panel = null
+        infoTick++
+    }
+
+    fun use(control: LiveControl) {
+        infoTick++
+        when (control) {
+            LiveControl.RESTART -> {
+                val programme = nowShowing(channel)
+                if (programme != null && programme.start < System.currentTimeMillis()) {
+                    onButtons = false
+                    showInfo = false
+                    onPlayFromStart(channel, programme)
+                } else {
+                    note = "No guide for this programme, so it can't play from the start"
+                }
+            }
+            LiveControl.CHANNELS -> {
+                onButtons = false
+                openChannelList()
+            }
+            LiveControl.GUIDE -> onGuide(channel, group.id)
+            LiveControl.SPORT -> panel = LivePanel.SPORT
+            LiveControl.SLEEP -> panel = LivePanel.SLEEP
+            LiveControl.AUDIO ->
+                if (audioChoices(tracks).size > 1) panel = LivePanel.AUDIO else note = "Only one language on this channel"
+            LiveControl.SUBTITLES ->
+                if (subtitleChoices(tracks).isNotEmpty()) panel = LivePanel.SUBTITLES else note = "No subtitles on this channel"
+        }
     }
 
     // Focus: the channel playing in the channel list, the group in the groups list, or the picture.
-    LaunchedEffect(overlay, browseList) {
+    LaunchedEffect(overlay, browseList, panel, covered) {
         when (overlay) {
             Overlay.CHANNELS -> {
                 val list = browseList ?: return@LaunchedEffect
@@ -195,7 +303,8 @@ fun WatchScreen(
                     delay(50)
                 }
             }
-            Overlay.NONE -> repeat(20) {
+            // A panel takes the remote itself while it's open.
+            Overlay.NONE -> if (panel == null && !covered) repeat(20) {
                 if (runCatching { focus.requestFocus() }.isSuccess) return@LaunchedEffect
                 delay(50)
             }
@@ -204,10 +313,15 @@ fun WatchScreen(
 
     Dialog(
         onDismissRequest = {
-            when (overlay) {
-                Overlay.GROUPS -> overlay = Overlay.CHANNELS
-                Overlay.CHANNELS -> overlay = Overlay.NONE
-                Overlay.NONE -> onClose(channel, group.id)
+            when {
+                panel != null -> closePanel()
+                overlay == Overlay.GROUPS -> overlay = Overlay.CHANNELS
+                overlay == Overlay.CHANNELS -> overlay = Overlay.NONE
+                onButtons && showInfo -> {
+                    onButtons = false
+                    showInfo = false
+                }
+                else -> onClose(channel, group.id)
             }
         },
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -219,7 +333,24 @@ fun WatchScreen(
                 .focusRequester(focus)
                 .focusable()
                 .onPreviewKeyEvent { event ->
+                    // A panel has the remote while it's open.
+                    if (panel != null) return@onPreviewKeyEvent false
                     val key = event.nativeKeyEvent.keyCode
+                    if (key == AndroidKeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
+                    // In the sleep timer's last minute, any key means "still watching".
+                    if (SleepTimer.endingSoon(System.currentTimeMillis())) {
+                        if (event.type == KeyEventType.KeyDown) {
+                            SleepTimer.off()
+                            note = "Sleep timer off"
+                            infoTick++
+                            swallowRelease = true
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (swallowRelease && event.type == KeyEventType.KeyUp) {
+                        swallowRelease = false
+                        return@onPreviewKeyEvent true
+                    }
                     if (key == AndroidKeyEvent.KEYCODE_MENU) {
                         if (event.type == KeyEventType.KeyUp) {
                             when (overlay) {
@@ -243,17 +374,62 @@ fun WatchScreen(
                             AndroidKeyEvent.KEYCODE_DPAD_LEFT -> true
                             else -> false
                         }
-                        Overlay.NONE -> when (key) {
-                            AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_CHANNEL_DOWN -> { move(-1); true }
-                            AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_CHANNEL_UP -> { move(1); true }
-                            AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { openChannelList(); true }
-                            AndroidKeyEvent.KEYCODE_DPAD_RIGHT, AndroidKeyEvent.KEYCODE_LAST_CHANNEL -> {
-                                live.previous?.let { goToChannel(it) }
-                                true
+                        Overlay.NONE -> {
+                            val buttons = onButtons && showInfo
+                            val firstPress = event.nativeKeyEvent.repeatCount == 0
+                            when (key) {
+                                // Stopped by the sleep timer: OK plays the channel again.
+                                AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
+                                AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                    if (firstPress) {
+                                        when {
+                                            sleptOut -> {
+                                                sleptOut = false
+                                                live.play(login, format, channel)
+                                                infoTick++
+                                            }
+                                            buttons -> use(lit)
+                                            else -> {
+                                                onButtons = true
+                                                infoTick++
+                                            }
+                                        }
+                                    }
+                                    true
+                                }
+                                // On the buttons, Up and Down leave them; otherwise they change channel.
+                                AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN ->
+                                    if (buttons) {
+                                        onButtons = false
+                                        infoTick++
+                                        true
+                                    } else {
+                                        move(if (key == AndroidKeyEvent.KEYCODE_DPAD_UP) -1 else 1)
+                                        true
+                                    }
+                                AndroidKeyEvent.KEYCODE_CHANNEL_DOWN -> { move(-1); true }
+                                AndroidKeyEvent.KEYCODE_CHANNEL_UP -> { move(1); true }
+                                AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT ->
+                                    if (buttons) {
+                                        val step = if (key == AndroidKeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                                        val at = controls.indexOf(lit).coerceAtLeast(0)
+                                        button = controls[(at + step).coerceIn(0, controls.size - 1)]
+                                        infoTick++
+                                        true
+                                    } else if (key == AndroidKeyEvent.KEYCODE_DPAD_LEFT) {
+                                        openChannelList()
+                                        true
+                                    } else {
+                                        live.previous?.let { goToChannel(it) }
+                                        true
+                                    }
+                                AndroidKeyEvent.KEYCODE_LAST_CHANNEL -> {
+                                    live.previous?.let { goToChannel(it) }
+                                    true
+                                }
+                                AndroidKeyEvent.KEYCODE_INFO -> { infoTick++; true }
+                                else -> false
                             }
-                            AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
-                            AndroidKeyEvent.KEYCODE_NUMPAD_ENTER, AndroidKeyEvent.KEYCODE_INFO -> { infoTick++; true }
-                            else -> false
                         }
                     }
                 },
@@ -261,7 +437,12 @@ fun WatchScreen(
             PlayerSurface(live, attached = true, modifier = Modifier.fillMaxSize())
 
             // Loading or a problem, in the middle of the screen.
-            val message = live.error ?: if (live.buffering) "Loading ${ChannelLabels.of(channel.name).name}…" else null
+            val message = when {
+                sleptOut -> "Stopped by the sleep timer. OK to watch again."
+                live.error != null -> live.error
+                live.buffering -> "Loading ${ChannelLabels.of(channel.name).name}…"
+                else -> null
+            }
             if (message != null) {
                 Text(
                     text = message,
@@ -278,21 +459,55 @@ fun WatchScreen(
             }
 
             AnimatedVisibility(
-                visible = overlay == Overlay.NONE && (showInfo || live.error != null),
+                visible = overlay == Overlay.NONE && !covered && (showInfo || live.error != null || panel != null),
                 enter = fadeIn(),
                 exit = fadeOut(),
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.fillMaxSize(),
             ) {
-                InfoBar(
+                LiveOverlay(
                     channel = channel,
                     programme = nowShowing(channel),
                     next = upNext(channel),
+                    favourite = isFavourite(channel),
                     groupName = group.name,
                     index = index,
                     total = channels.size,
                     previous = live.previous,
-                    favourite = isFavourite(channel),
+                    pictureQuality = qualityOf(videoHeight),
+                    controls = controls,
+                    lit = if (onButtons || panel != null) lit else null,
+                    subtitlesOn = subtitleChoices(tracks).any { it.group != null && it.selected },
+                    note = note,
                 )
+            }
+
+            SleepReminder(modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
+
+            // Audio, subtitles or the sleep timer, on the right.
+            when (panel) {
+                LivePanel.AUDIO, LivePanel.SUBTITLES -> TracksPanel(
+                    audio = if (panel == LivePanel.AUDIO) audioChoices(tracks) else emptyList(),
+                    subtitles = if (panel == LivePanel.SUBTITLES) subtitleChoices(tracks) else emptyList(),
+                    onAudio = {
+                        choose(live.exo, it, C.TRACK_TYPE_AUDIO)
+                        closePanel()
+                    },
+                    onSubtitles = {
+                        choose(live.exo, it, C.TRACK_TYPE_TEXT)
+                        closePanel()
+                    },
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp),
+                )
+                LivePanel.SLEEP -> SleepPanel(
+                    endLabel = null,
+                    onChoose = { minutes ->
+                        if (minutes == null) SleepTimer.off() else SleepTimer.setIn(minutes)
+                        note = SleepTimer.describe() ?: "Sleep timer off"
+                        closePanel()
+                    },
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp),
+                )
+                else -> Unit
             }
 
             if (overlay == Overlay.CHANNELS) {
@@ -332,6 +547,19 @@ fun WatchScreen(
                 )
             }
         }
+    }
+    // Sport opens over everything, with the picture undimmed beside it.
+    if (panel == LivePanel.SPORT) {
+        LiveSportPanel(
+            login = login,
+            playingId = channel.id,
+            onWatch = { picked ->
+                panel = null
+                infoTick++
+                goToChannel(picked)
+            },
+            onDismiss = ::closePanel,
+        )
     }
 }
 
@@ -470,85 +698,5 @@ private fun GroupListOverlay(
                 }
             }
         }
-    }
-}
-
-/**
- * Along the bottom of the picture, in the shared playback panel: the channel's number and logo,
- * its name (★ when a favourite, with its quality badge), what's on now with its times and how far
- * through it is, what's next, the clock, and a quiet line of what the remote does.
- */
-@Composable
-private fun InfoBar(
-    channel: Channel,
-    programme: Programme?,
-    next: Programme?,
-    groupName: String,
-    index: Int,
-    total: Int,
-    previous: Channel?,
-    favourite: Boolean,
-) {
-    val now = rememberNow()
-    PlaybackPanel {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(text = channel.number.toString(), style = WiptvType.screen.copy(fontWeight = FontWeight.Bold))
-            if (channel.logo != null) {
-                AsyncImage(
-                    model = channel.logo,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(width = 72.dp, height = 44.dp),
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                val label = remember(channel.name) { ChannelLabels.of(channel.name) }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = if (favourite) "★ ${label.name}" else label.name,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = WiptvType.section.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                    label.quality?.let { QualityBadge(it) }
-                    if (channel.catchUp) CatchUpBadge()
-                }
-                if (programme != null) {
-                    Text(
-                        text = "${timeRange(programme)}  ${programme.title}",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = WiptvType.body,
-                    )
-                }
-                if (next != null) {
-                    Text(
-                        text = "Next  ${timeOf(next.start)}  ${next.title}",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = WiptvType.metadata,
-                    )
-                }
-            }
-            Text(text = timeOf(now), style = WiptvType.control.copy(color = WiptvColors.secondary))
-        }
-        if (programme != null) {
-            val length = (programme.end - programme.start).coerceAtLeast(1)
-            PlaybackProgress(
-                fraction = (now - programme.start).toFloat() / length,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-        }
-        KeyHints(
-            hints = listOfNotNull(
-                "$groupName · ${index + 1} of $total",
-                "▲▼ change",
-                "◀ channels and groups",
-                previous?.let { "▶ back to ${ChannelLabels.of(it.name).name}" },
-                "≡ favourite",
-            ),
-            modifier = Modifier.padding(top = 10.dp),
-        )
     }
 }
