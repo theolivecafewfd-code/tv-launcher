@@ -7,12 +7,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -85,7 +85,8 @@ import dev.wiptv.design.glass
 import kotlinx.coroutines.delay
 
 /** The round buttons along the panel, after Play/Pause. */
-private enum class PlayerControl(val label: String) { PLAY("Play"), AUDIO("Audio"), SUBTITLES("Subtitles"), SKIP("Skip intro"), SLEEP("Sleep timer") }
+// In the order they sit along the bottom: the round buttons, then the Audio and Subtitles pills.
+private enum class PlayerControl(val label: String) { PLAY("Play"), SKIP("Skip intro"), SLEEP("Sleep timer"), AUDIO("Audio"), SUBTITLES("Subtitles") }
 
 /** Which part of Audio & subtitles is open. */
 private enum class TracksShown { ALL, AUDIO, SUBTITLES }
@@ -94,7 +95,7 @@ private enum class TracksShown { ALL, AUDIO, SUBTITLES }
  * Full-screen playback of a film or an episode, starting from [start]'s position.
  * - OK or Play/Pause pauses and resumes.
  * - Left goes back 10 seconds, Right forward 30 (hold to keep skipping).
- * - Up goes to the round buttons (Play/Pause, Audio, Subtitles, Skip intro, Sleep timer):
+ * - Up goes to the buttons (Play/Pause, Skip intro, Sleep timer, then Audio and Subtitles):
  *   Left and Right move along them, OK uses one, Down goes back to the progress bar.
  * - Down (on the progress bar) opens Audio & subtitles, as before.
  * - Back stops, remembering the position for Continue watching.
@@ -494,6 +495,7 @@ fun VodPlayerScreen(
                     buffering = buffering,
                     controls = controls,
                     highlighted = if (onButtons) button else null,
+                    subtitlesOn = subtitleChoices(tracks).any { it.group != null && it.selected },
                     note = note,
                 )
             }
@@ -591,7 +593,7 @@ private const val NEXT_CARD_MS = 60_000L
 private const val NEXT_COUNTDOWN_S = 15
 
 /** How far up Skip intro and Play Next sit while the panel shows, to stay clear of it. */
-private val PanelClearance = 236.dp
+private val PanelClearance = 170.dp
 
 /** The sleep timer's "end of this film or episode" choice. */
 private const val SLEEP_AT_END = -1
@@ -647,10 +649,11 @@ internal fun qualityOf(height: Int): String? = when {
 }
 
 /**
- * The panel over the picture: along the top, a back arrow, WIPTV and the time; along the bottom,
- * on a dark band, the quality and what this is, the title, its details, Play/Pause with when it
- * ends, the round buttons, and the progress bar with time gone and time left. The highlighted
- * button is white; the others are grey.
+ * The panel over the picture, laid out like Live TV's: along the top, the poster, the title with
+ * what this is and its quality, the episode or details, and the clock with when it ends; along the
+ * bottom, the progress bar with time gone and time left, the round buttons (Play/Pause, Skip intro
+ * for episodes, Sleep timer), then Audio and Subtitles. The highlighted button is white with its
+ * name above it; with none highlighted, a quiet line says what the remote does.
  */
 @Composable
 private fun PlayerPanel(
@@ -663,121 +666,106 @@ private fun PlayerPanel(
     buffering: Boolean,
     controls: List<PlayerControl>,
     highlighted: PlayerControl?,
+    subtitlesOn: Boolean,
     note: String?,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        // A soft dark band behind the text at the bottom, and a faint one at the top.
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(260.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, WiptvColors.background.copy(alpha = 0.82f), WiptvColors.background.copy(alpha = 0.9f)))),
-        )
+        // Soft dark bands behind the text at the top and bottom, as on Live TV.
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(90.dp)
-                .background(Brush.verticalGradient(listOf(WiptvColors.background.copy(alpha = 0.6f), Color.Transparent))),
+                .height(190.dp)
+                .background(Brush.verticalGradient(listOf(WiptvColors.background.copy(alpha = 0.88f), WiptvColors.background.copy(alpha = 0.55f), Color.Transparent))),
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(200.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, WiptvColors.background.copy(alpha = 0.8f), WiptvColors.background.copy(alpha = 0.92f)))),
         )
 
+        // What this is.
         Row(
-            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(start = 42.dp, end = 42.dp, top = 24.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(start = 42.dp, end = 42.dp, top = 26.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Box(
-                modifier = Modifier.size(33.dp).background(WiptvColors.elevated.copy(alpha = 0.9f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { Glyph(PlayerGlyph.BACK, WiptvColors.text, Modifier.size(15.dp)) }
-            Text(
-                text = "WIPTV",
-                modifier = Modifier.padding(start = 10.dp).weight(1f),
-                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = WiptvColors.text),
-            )
-            Text(text = timeOf(now), style = TextStyle(fontSize = 13.sp, color = WiptvColors.secondary))
-        }
-
-        Column(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 42.dp, end = 42.dp, bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (quality != null) {
+            if (start.poster != null) {
+                AsyncImage(
+                    model = coil.request.ImageRequest.Builder(LocalContext.current)
+                        .data(start.poster)
+                        .size(126, 180)
+                        .build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(width = 42.dp, height = 60.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(WiptvColors.elevated.copy(alpha = 0.85f)),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = quality,
+                        text = start.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, color = WiptvColors.text),
+                    )
+                    Text(
+                        text = when {
+                            start.key.startsWith("movie:") -> "FILM"
+                            start.key.startsWith("episode:") -> "EPISODE"
+                            else -> "CATCH-UP"
+                        },
                         modifier = Modifier
-                            .border(1.dp, WiptvColors.quiet, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                        style = TextStyle(fontSize = 10.sp, color = WiptvColors.secondary),
+                            .background(WiptvColors.elevated.copy(alpha = 0.9f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = WiptvColors.text),
+                    )
+                    quality?.let { QualityBadge(it) }
+                }
+                val details = listOfNotNull(
+                    start.subtitle?.takeIf { it.isNotBlank() },
+                    duration.takeIf { it > 0 }?.let { runtimeOf((it / 60_000).toInt().coerceAtLeast(1)) },
+                ).joinToString("  ·  ")
+                if (details.isNotEmpty()) {
+                    Text(
+                        text = details,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp),
+                        style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = WiptvColors.text),
                     )
                 }
                 Text(
                     text = when {
-                        start.key.startsWith("movie:") -> "MOVIES"
-                        start.key.startsWith("episode:") -> "TV SHOWS"
-                        else -> "CATCH-UP"
+                        buffering -> "Loading…"
+                        !playing -> "Paused"
+                        else -> "Playing"
                     },
-                    style = TextStyle(fontSize = 10.sp, letterSpacing = 1.sp, color = WiptvColors.secondary),
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = TextStyle(fontSize = 13.sp, color = WiptvColors.secondary),
                 )
             }
-            Text(
-                text = start.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = WiptvColors.text),
-            )
-            val details = listOfNotNull(
-                start.subtitle?.takeIf { it.isNotBlank() },
-                duration.takeIf { it > 0 }?.let { runtimeOf((it / 60_000).toInt().coerceAtLeast(1)) },
-            ).joinToString(" · ")
-            if (details.isNotEmpty()) {
-                Text(text = details, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 12.sp, color = WiptvColors.secondary))
-            }
-
-            Row(modifier = Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                val playLit = highlighted == PlayerControl.PLAY
-                RoundButton(
-                    glyph = if (playing) PlayerGlyph.PAUSE else PlayerGlyph.PLAY,
-                    lit = playLit,
-                    size = 42,
-                )
-                val status = when {
-                    note != null -> note
-                    highlighted != null && highlighted != PlayerControl.PLAY ->
-                        if (highlighted == PlayerControl.SLEEP) SleepTimer.describe() ?: "Sleep timer: off" else highlighted.label
-                    buffering -> "Loading…"
-                    else -> listOfNotNull(
-                        if (playing) "Playing" else "Paused",
-                        duration.takeIf { it > 0 }?.let { "ends at " + timeOf(now + (it - position).coerceAtLeast(0)) },
-                        SleepTimer.describe()?.removePrefix("Sleep timer: ")?.let { "sleep timer $it" },
-                    ).joinToString(" · ")
-                }
-                Text(
-                    text = status,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 12.dp).weight(1f),
-                    style = TextStyle(fontSize = 12.sp, color = WiptvColors.secondary),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    controls.filter { it != PlayerControl.PLAY }.forEach { control ->
-                        RoundButton(
-                            glyph = when (control) {
-                                PlayerControl.AUDIO -> PlayerGlyph.AUDIO
-                                PlayerControl.SUBTITLES -> PlayerGlyph.SUBTITLES
-                                PlayerControl.SKIP -> PlayerGlyph.SKIP
-                                else -> PlayerGlyph.SLEEP
-                            },
-                            lit = highlighted == control,
-                            size = 36,
-                            // A dot on the moon while the sleep timer is on.
-                            marked = control == PlayerControl.SLEEP && (SleepTimer.stopAt != null || SleepTimer.atEnd),
-                        )
-                    }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(text = timeOf(now), style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = WiptvColors.text))
+                if (duration > 0) {
+                    Text(
+                        text = "Ends at " + timeOf(now + (duration - position).coerceAtLeast(0)),
+                        modifier = Modifier.padding(top = 2.dp),
+                        style = TextStyle(fontSize = 11.sp, color = WiptvColors.quiet),
+                    )
                 }
             }
+        }
 
+        // How far through, the buttons, and what the remote does.
+        Column(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 42.dp, end = 42.dp, bottom = 22.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(text = clockOf(position), style = TextStyle(fontSize = 11.sp, color = WiptvColors.secondary))
                 val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -792,13 +780,63 @@ private fun PlayerPanel(
                     style = TextStyle(fontSize = 11.sp, color = WiptvColors.secondary),
                 )
             }
-            KeyHints(
-                hints = if (highlighted == null) {
-                    listOf("◀ 10s", "OK pause", "30s ▶", "▲ buttons", "▼ audio & subtitles")
-                } else {
-                    listOf("◀ ▶ choose", "OK select", "▼ back to the bar")
-                },
-            )
+
+            Row(modifier = Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                    controls.filter { it != PlayerControl.AUDIO && it != PlayerControl.SUBTITLES }.forEach { control ->
+                        val label = if (control == PlayerControl.PLAY) (if (playing) "Pause" else "Play") else control.label
+                        Labelled(label = label, lit = highlighted == control) {
+                            RoundButton(
+                                glyph = when (control) {
+                                    PlayerControl.PLAY -> if (playing) PlayerGlyph.PAUSE else PlayerGlyph.PLAY
+                                    PlayerControl.SKIP -> PlayerGlyph.SKIP
+                                    else -> PlayerGlyph.SLEEP
+                                },
+                                lit = highlighted == control,
+                                size = 40,
+                                // A dot on the moon while the sleep timer is on.
+                                marked = control == PlayerControl.SLEEP && (SleepTimer.stopAt != null || SleepTimer.atEnd),
+                            )
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .width(1.dp)
+                        .height(24.dp)
+                        .background(WiptvColors.quiet.copy(alpha = 0.5f)),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                    TrackPill(PlayerGlyph.AUDIO, "Audio", lit = highlighted == PlayerControl.AUDIO)
+                    TrackPill(PlayerGlyph.SUBTITLES, if (subtitlesOn) "Subtitles On" else "Subtitles Off", lit = highlighted == PlayerControl.SUBTITLES)
+                }
+                Spacer(Modifier.weight(1f))
+                SleepTimer.describe()?.let {
+                    Text(
+                        text = it,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                        style = TextStyle(fontSize = 11.sp, color = WiptvColors.secondary),
+                    )
+                }
+            }
+
+            if (note != null) {
+                Text(
+                    text = note,
+                    modifier = Modifier.padding(top = 10.dp),
+                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = WiptvColors.text),
+                )
+            } else {
+                KeyHints(
+                    hints = if (highlighted == null) {
+                        listOf("OK pause", "◀ 10s", "30s ▶", "▲ buttons", "▼ audio & subtitles")
+                    } else {
+                        listOf("◀ ▶ choose", "OK select", "▼ back to the bar")
+                    },
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
         }
     }
 }
