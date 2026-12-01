@@ -493,9 +493,8 @@ object SportsMatcher {
      *   (a provider's channel for the one game);
      * - "On TV for this game": the UK listings name it for this game;
      * - "Team channel": a Premier League group's channel named for one of the teams;
-     * - then the channels in the groups you chose ("Channel groups"), ones with football on at
-     *   kick-off first ("Football on", else "Your groups");
-     * - "Football on": football is on another of your sports channels at kick-off;
+     * - "Football on": football is on at kick-off, your groups' channels first;
+     * - then the rest of the channels in the groups you chose ("Channel groups"): "Your groups";
      * - "Sports channel": a few of the big UK and Irish sports channels, in case; only while you
      *   haven't chosen any groups.
      */
@@ -549,7 +548,7 @@ object SportsMatcher {
             }
         }
         val fallback = if (guide.chosenGroups.isEmpty()) rest.take(others) else emptyList()
-        return showing.sortedByDescending { it.second }.map { it.first } + onTv + team + yoursFootball + yours + football + fallback
+        return showing.sortedByDescending { it.second }.map { it.first } + onTv + team + yoursFootball + football + yours + fallback
     }
 
     private val FOOTBALL = listOf(" premier league ", " football ", " soccer ", " epl ")
