@@ -250,7 +250,7 @@ private val ScoreWidth = 72.dp
 
 /** Each team's badge beside the score, and the large faint one behind its half. */
 private val BadgeSize = 36.dp
-private val LargeBadgeSize = 52.dp
+private val LargeBadgeSize = 44.dp
 private val FaintBadgeSize = 150.dp
 private val CardShape = RoundedCornerShape(14.dp)
 
@@ -320,7 +320,8 @@ private fun SeeAllCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
  * for it, or [onChoose]s one; Menu (≡) always opens the choice, to change it.
  *
  * [large] is the bigger card (the Sports page and Home's row): as wide as its caller makes it,
- * taller, with bigger badges and names and no channel line (the list of channels has them).
+ * taller, each team's badge centred over its name (one line), and no channel line (the list of
+ * channels has them).
  */
 @Composable
 internal fun MatchCard(
@@ -375,13 +376,18 @@ internal fun MatchCard(
                     )
                 }
             }
-            // Home name and badge · score · away badge and name.
+            // Home name and badge · score · away badge and name. The bigger card stacks each team:
+            // its badge centred, the name on one line under it, then its record.
             Row(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TeamName(match.home, TextAlign.End, Modifier.weight(1f), large)
-                TeamBadge(match.home.logo, large)
+                if (large) {
+                    TeamStack(match.home, Modifier.weight(1f))
+                } else {
+                    TeamName(match.home, TextAlign.End, Modifier.weight(1f))
+                    TeamBadge(match.home.logo)
+                }
                 Column(modifier = Modifier.width(if (large) ScoreWidth + 8.dp else ScoreWidth), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = if (started) "${match.home.score ?: 0} : ${match.away.score ?: 0}" else kickOffTime(match.kickOff),
@@ -412,8 +418,12 @@ internal fun MatchCard(
                         ),
                     )
                 }
-                TeamBadge(match.away.logo, large)
-                TeamName(match.away, TextAlign.Start, Modifier.weight(1f), large)
+                if (large) {
+                    TeamStack(match.away, Modifier.weight(1f))
+                } else {
+                    TeamBadge(match.away.logo)
+                    TeamName(match.away, TextAlign.Start, Modifier.weight(1f))
+                }
             }
             // The channel, centred along the bottom (not on the Sports page, where OK opens the list).
             if (!large) Row(
@@ -454,14 +464,11 @@ internal fun MatchCard(
 
 /** A team's badge beside the score. */
 @Composable
-private fun TeamBadge(logo: String?, large: Boolean = false) {
-    Box(
-        modifier = Modifier.padding(horizontal = if (large) 10.dp else 8.dp).size(if (large) LargeBadgeSize else BadgeSize),
-        contentAlignment = Alignment.Center,
-    ) {
+private fun TeamBadge(logo: String?) {
+    Box(modifier = Modifier.padding(horizontal = 8.dp).size(BadgeSize), contentAlignment = Alignment.Center) {
         if (logo != null) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(logo).size(if (large) 140 else 96).build(),
+                model = ImageRequest.Builder(LocalContext.current).data(logo).size(96, 96).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
@@ -472,7 +479,7 @@ private fun TeamBadge(logo: String?, large: Boolean = false) {
 
 /** A team's name (up to two lines) with this season's record under it, towards the score. */
 @Composable
-private fun TeamName(side: Side, align: TextAlign, modifier: Modifier = Modifier, large: Boolean = false) {
+private fun TeamName(side: Side, align: TextAlign, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier,
         horizontalAlignment = if (align == TextAlign.End) Alignment.End else Alignment.Start,
@@ -482,15 +489,51 @@ private fun TeamName(side: Side, align: TextAlign, modifier: Modifier = Modifier
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             style = WiptvType.body.copy(
-                fontSize = if (large) 19.sp else 15.sp,
-                lineHeight = if (large) 23.sp else 18.sp,
+                fontSize = 15.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = WiptvColors.text,
                 textAlign = align,
             ),
         )
         if (side.record != null) {
-            Text(text = side.record, maxLines = 1, style = WiptvType.hint.copy(fontSize = if (large) 12.sp else 11.sp, color = WiptvColors.quiet))
+            Text(text = side.record, maxLines = 1, style = WiptvType.hint.copy(fontSize = 11.sp, color = WiptvColors.quiet))
+        }
+    }
+}
+
+/**
+ * A team on the bigger card: its badge centred, the name on one line under it (a little smaller
+ * when it's long, so "Bournemouth" doesn't break in two), then this season's record.
+ */
+@Composable
+private fun TeamStack(side: Side, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(modifier = Modifier.size(LargeBadgeSize), contentAlignment = Alignment.Center) {
+            if (side.logo != null) {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(side.logo).size(132, 132).build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = side.shortName,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = WiptvType.body.copy(
+                fontSize = if (side.shortName.length > 11) 16.sp else 18.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = WiptvColors.text,
+                textAlign = TextAlign.Center,
+            ),
+        )
+        if (side.record != null) {
+            Text(text = side.record, maxLines = 1, style = WiptvType.hint.copy(fontSize = 12.sp, lineHeight = 15.sp, color = WiptvColors.quiet))
         }
     }
 }
