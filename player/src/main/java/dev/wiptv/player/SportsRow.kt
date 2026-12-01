@@ -239,8 +239,11 @@ fun rememberSports(login: Login): SportsRowState {
 private val CardWidth = 400.dp
 private val CardHeight = 128.dp
 
-/** The Sports page's cards: two to a row across the page, a little taller. */
+/** The bigger cards (the Sports page and Home's row): two fit across the screen, a little taller. */
 private val LargeCardHeight = 148.dp
+
+/** Home's bigger cards: two side by side fill the width, like the Sports page's rows. */
+private val LargeCardWidth = 440.dp
 
 /** The score (or kick-off time) column in the middle of a card. */
 private val ScoreWidth = 72.dp
@@ -252,9 +255,9 @@ private val FaintBadgeSize = 150.dp
 private val CardShape = RoundedCornerShape(14.dp)
 
 /**
- * The Sports row: "Premier League", then a card per match today, live ones first. A card shows
- * LIVE and the minute (or TODAY and the kick-off time), both teams with their badges, records and
- * the score, and the channel. OK watches the channel you chose for that match, or opens the list
+ * The Sports row: "Premier League", then a card per match today, live ones first, in the Sports
+ * page's bigger style (two fill the screen). A card shows LIVE and the minute (or TODAY and the
+ * kick-off time), and both teams with their badges, records and the score. OK watches the channel you chose for that match, or opens the list
  * of channels to choose from; Menu (≡) opens the list to change it. All fixtures comes last.
  */
 @Composable
@@ -281,7 +284,8 @@ fun SportsShelf(
                 state = state,
                 onWatch = onWatchChannel,
                 onChoose = { choosing = match },
-                modifier = rowStart.card(match.id),
+                large = true,
+                modifier = rowStart.card(match.id).width(LargeCardWidth),
             )
         }
         item(key = "all") {
@@ -296,7 +300,7 @@ fun SportsShelf(
 /** The card after today's matches on Home: OK opens the Sports page with the next few days. */
 @Composable
 private fun SeeAllCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    SportsCardFrame(onClick = onClick, modifier = modifier.width(180.dp)) {
+    SportsCardFrame(onClick = onClick, height = LargeCardHeight, modifier = modifier.width(200.dp)) {
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.Center,
@@ -315,8 +319,8 @@ private fun SeeAllCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
  * and faint behind its half; and the channel along the bottom. OK watches the channel you chose
  * for it, or [onChoose]s one; Menu (≡) always opens the choice, to change it.
  *
- * [large] is the Sports page's card: as wide as its caller makes it (two to a row), taller, with
- * bigger badges and names and no channel line (OK opens the list of channels there anyway).
+ * [large] is the bigger card (the Sports page and Home's row): as wide as its caller makes it,
+ * taller, with bigger badges and names and no channel line (the list of channels has them).
  */
 @Composable
 internal fun MatchCard(
