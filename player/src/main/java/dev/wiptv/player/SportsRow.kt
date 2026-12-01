@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -603,7 +606,17 @@ internal fun ChannelPanel(
             delay(50)
         }
     }
-    SidePanel(onDismiss, clear = onFullScreen != null) {
+    val channelList = rememberLazyListState()
+    SidePanel(
+        onDismiss,
+        clear = onFullScreen != null,
+        restoreFocus = {
+            if (ordered.isNotEmpty()) {
+                channelList.scrollToItem(0)
+                runCatching { first.requestFocus() }
+            }
+        },
+    ) {
         PanelTitle(match, hint = if (onFullScreen != null) "OK plays it · OK again: full screen" else "OK watches · Back closes")
         state.listingFor(match)?.let { listing ->
             Text(
@@ -625,7 +638,7 @@ internal fun ChannelPanel(
                 modifier = Modifier.padding(start = 10.dp),
                 style = WiptvType.metadata.copy(color = WiptvColors.quiet),
             )
-            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            else -> LazyColumn(state = channelList, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(ordered, key = { _, o -> o.channel.id }) { index, option ->
                     val playing = onFullScreen != null && option.channel.id == playingId
                     ChannelOptionRow(
@@ -655,13 +668,32 @@ internal fun ChannelPanel(
 /**
  * The glass panel down the right of the screen, over a dimmed page; [clear] leaves the page
  * nearly undimmed (the Sports channel list, so the mini player can be watched beside it).
+ * If the highlight ever goes missing from the panel (the row it was on vanished as the guide
+ * filled in, leaving the remote doing nothing), [restoreFocus] puts it back.
  */
 @Composable
-private fun SidePanel(onDismiss: () -> Unit, clear: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+private fun SidePanel(
+    onDismiss: () -> Unit,
+    clear: Boolean = false,
+    restoreFocus: (suspend () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         if (clear) {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
             SideEffect { window?.setDimAmount(0f) }
+        }
+        var inside by remember { mutableStateOf(false) }
+        val restore by rememberUpdatedState(restoreFocus)
+        LaunchedEffect(inside) {
+            if (inside) return@LaunchedEffect
+            // Give the panel's own first focus a moment, then keep trying until something has it.
+            delay(400)
+            repeat(30) {
+                if (inside) return@LaunchedEffect
+                restore?.invoke()
+                delay(100)
+            }
         }
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxSize().background(Color.Black.copy(alpha = if (clear) 0.12f else 0.35f)))
@@ -671,6 +703,7 @@ private fun SidePanel(onDismiss: () -> Unit, clear: Boolean = false, content: @C
                     .fillMaxSize()
                     .padding(top = 16.dp, bottom = 16.dp, end = 16.dp)
                     .glass(WiptvShapes.panel, Glass.Drawer)
+                    .onFocusChanged { inside = it.hasFocus }
                     .padding(start = 14.dp, end = 14.dp, top = 18.dp, bottom = 8.dp),
                 content = content,
             )
@@ -716,7 +749,17 @@ private fun MatchInfoPanel(match: Match, state: SportsRowState, onDismiss: () ->
             delay(50)
         }
     }
-    SidePanel(onDismiss) {
+    val yoursList = rememberLazyListState()
+    SidePanel(
+        onDismiss,
+        restoreFocus = {
+            val onRow = yours.isNotEmpty() && run {
+                yoursList.scrollToItem(0)
+                runCatching { firstRow.requestFocus() }.isSuccess
+            }
+            if (!onRow) runCatching { close.requestFocus() }
+        },
+    ) {
         PanelTitle(match, hint = if (yours.isNotEmpty()) "OK chooses · Back closes" else "Back closes")
         Column(Modifier.padding(start = 10.dp, end = 10.dp)) {
             TeamLine(match.home)
@@ -744,7 +787,7 @@ private fun MatchInfoPanel(match: Match, state: SportsRowState, onDismiss: () ->
         }
         if (!match.finished) {
             when {
-                yours.isNotEmpty() -> LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                yours.isNotEmpty() -> LazyColumn(state = yoursList, modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(yours, key = { _, o -> o.channel.id }) { index, option ->
                         ChannelOptionRow(
                             option = option,
