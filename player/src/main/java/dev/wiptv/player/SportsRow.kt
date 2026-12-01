@@ -1,5 +1,7 @@
 package dev.wiptv.player
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -30,6 +32,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -693,6 +696,7 @@ internal fun ChannelPanel(
  * If the highlight ever goes missing from the panel (the row it was on vanished as the guide
  * filled in, leaving the remote doing nothing), [restoreFocus] puts it back.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SidePanel(
     onDismiss: () -> Unit,
@@ -717,18 +721,22 @@ private fun SidePanel(
                 delay(100)
             }
         }
-        Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxSize().background(Color.Black.copy(alpha = if (clear) 0.12f else 0.35f)))
-            Column(
-                modifier = Modifier
-                    .width(400.dp)
-                    .fillMaxSize()
-                    .padding(top = 16.dp, bottom = 16.dp, end = 16.dp)
-                    .glass(WiptvShapes.panel, Glass.Drawer)
-                    .onFocusChanged { inside = it.hasFocus }
-                    .padding(start = 14.dp, end = 14.dp, top = 18.dp, bottom = 8.dp),
-                content = content,
-            )
+        // Home's page scrolls itself by section and tells everything on it not to scroll with
+        // focus; a dialog takes that on too, so the panel's lists put the ordinary scrolling back.
+        CompositionLocalProvider(LocalBringIntoViewSpec provides JustInView) {
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxSize().background(Color.Black.copy(alpha = if (clear) 0.12f else 0.35f)))
+                Column(
+                    modifier = Modifier
+                        .width(400.dp)
+                        .fillMaxSize()
+                        .padding(top = 16.dp, bottom = 16.dp, end = 16.dp)
+                        .glass(WiptvShapes.panel, Glass.Drawer)
+                        .onFocusChanged { inside = it.hasFocus }
+                        .padding(start = 14.dp, end = 14.dp, top = 18.dp, bottom = 8.dp),
+                    content = content,
+                )
+            }
         }
     }
 }
