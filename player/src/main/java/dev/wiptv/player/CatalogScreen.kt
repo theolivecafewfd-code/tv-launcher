@@ -145,7 +145,8 @@ fun CatalogScreen(
     val section = if (kind == VodKind.MOVIE) "Movies" else "TV Shows"
     // Kept between tabs while the player runs (SessionCache), so coming back is instant.
     val cache = remember(kind, login) { SessionCache.of(login, kind.name) }
-    var categories by remember(kind) { mutableStateOf(cache.categories) }
+    // Saved on the TV too (SavedCatalog), so even the first visit after switching on is quick.
+    val categories = cache.categories
     var error by remember(kind) { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     val itemsByCategory = cache.items
@@ -278,11 +279,11 @@ fun CatalogScreen(
     }
 
     LaunchedEffect(kind, attempt) {
-        // Already loaded this session (and not "try again"): nothing to fetch.
-        if (attempt == 0 && categories != null) return@LaunchedEffect
+        // The saved copy shows at once; the provider is asked only when it's a few hours old,
+        // or for Try again.
         error = null
         try {
-            categories = Xtream.vodCategories(login, kind).also { cache.categories = it }
+            cache.loadCategories(context, kind, force = attempt > 0)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -290,13 +291,13 @@ fun CatalogScreen(
         }
     }
 
-    // The category's titles, once (kept for the session).
+    // The category's titles: the saved copy at once, checked with the provider when it's old.
     LaunchedEffect(kind, category?.id, retry) {
         val id = category?.id ?: return@LaunchedEffect
-        if (itemsByCategory[id] != null) return@LaunchedEffect
+        val tryingAgain = failedId == id
         failedId = null
         try {
-            itemsByCategory[id] = Xtream.vodItems(login, kind, id)
+            cache.loadItems(context, kind, id, force = tryingAgain)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

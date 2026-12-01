@@ -166,18 +166,19 @@ fun LibraryScreen(
     var editing by remember { mutableStateOf(false) }
     val filmCache = remember(login) { SessionCache.of(login, VodKind.MOVIE.name) }
     val showCache = remember(login) { SessionCache.of(login, VodKind.SERIES.name) }
-    var filmCategories by remember { mutableStateOf(filmCache.categories) }
-    var showCategories by remember { mutableStateOf(showCache.categories) }
+    // Saved on the TV (SavedCatalog), so the category rows are there straight away.
+    val filmCategories = filmCache.categories
+    val showCategories = showCache.categories
     LaunchedEffect(login) {
-        suspend fun load(kind: VodKind): List<Group>? = try {
-            Xtream.vodCategories(login, kind)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
+        for ((cache, kind) in listOf(filmCache to VodKind.MOVIE, showCache to VodKind.SERIES)) {
+            try {
+                cache.loadCategories(context, kind)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // No rows from this side for now; Movies or TV Shows will say what went wrong.
+            }
         }
-        if (filmCategories == null) load(VodKind.MOVIE)?.let { filmCache.categories = it; filmCategories = it }
-        if (showCategories == null) load(VodKind.SERIES)?.let { showCache.categories = it; showCategories = it }
     }
     val allShelves = LibraryPrefs.BUILT_IN +
         filmCategories.orEmpty().map { Group("cat:MOVIE:${it.id}", "Films: ${it.name}") } +
@@ -258,9 +259,8 @@ fun LibraryScreen(
                                 val categoryId = shelf.id.substringAfter(':').substringAfter(':')
                                 val cache = if (kind == VodKind.MOVIE) filmCache else showCache
                                 LaunchedEffect(shelf.id) {
-                                    if (cache.items[categoryId] != null) return@LaunchedEffect
                                     try {
-                                        cache.items[categoryId] = Xtream.vodItems(login, kind, categoryId)
+                                        cache.loadItems(context, kind, categoryId)
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
