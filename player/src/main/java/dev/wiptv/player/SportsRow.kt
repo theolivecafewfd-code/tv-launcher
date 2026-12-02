@@ -144,13 +144,14 @@ fun rememberSports(login: Login): SportsRowState {
                 }
             }
             listings = SportsCache.listings
-            delay(if (listings == null) 10 * 60_000L else SportsCache.LISTINGS_KEEP_MS)
+            delay(if (listings == null) 60_000L else SportsCache.LISTINGS_KEEP_MS)
         }
     }
 
     LaunchedEffect(Unit) {
         while (true) {
             val fresh = System.currentTimeMillis() - SportsCache.matchesAt < 55_000
+            var answered = true
             if (!fresh) {
                 try {
                     val found = Espn.premierLeague()
@@ -160,10 +161,20 @@ fun rememberSports(login: Login): SportsRowState {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // ESPN didn't answer: keep what we had and try again later.
+                    // ESPN didn't answer (often the Wi-Fi isn't up yet just after switching on):
+                    // keep what we had and try again soon.
+                    answered = false
                 }
             }
-            delay(if (matches.orEmpty().any { it.live }) 60_000L else 5 * 60_000L)
+            delay(
+                when {
+                    // Nothing yet, so no Sports row: keep trying every 20 seconds until it loads.
+                    !answered && matches == null -> 20_000L
+                    !answered -> 60_000L
+                    matches.orEmpty().any { it.live } -> 60_000L
+                    else -> 5 * 60_000L
+                },
+            )
         }
     }
 
