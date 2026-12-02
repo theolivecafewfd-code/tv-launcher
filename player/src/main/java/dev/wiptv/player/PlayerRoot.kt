@@ -77,7 +77,10 @@ enum class Section(val label: String) {
 }
 
 /** A title another app asked the player to open (the launcher's "Watch on IPTV"). */
-data class OpenTitle(val kind: VodKind, val id: Long, val resumeKey: String? = null)
+data class OpenTitle(val kind: VodKind, val id: Long, val resumeKey: String? = null, val resumeAs: ResumeAs = ResumeAs.CHOOSE)
+
+/** What opening a Continue watching card does: offer the choice, start over, or show its episodes. */
+enum class ResumeAs { CHOOSE, START_OVER, EPISODES }
 
 /** Shows the sign-in screen until there are saved details, then Live TV, Movies or Series. */
 @Composable
@@ -172,11 +175,11 @@ fun PlayerRoot(
                 section = sectionOf(kind)
             }
             /** Continue watching a film or episode; closing the player comes back to [from]. */
-            fun resume(point: ResumePoint, from: Section) {
+            fun resume(point: ResumePoint, from: Section, how: ResumeAs = ResumeAs.CHOOSE) {
                 val kind = if (point.key.startsWith("movie:")) VodKind.MOVIE else VodKind.SERIES
                 val id = point.seriesId ?: point.key.substringAfter(':').toLongOrNull() ?: 0L
                 returnTo = from
-                launchOpen = OpenTitle(kind, id, resumeKey = point.key)
+                launchOpen = OpenTitle(kind, id, resumeKey = point.key, resumeAs = how)
                 section = sectionOf(kind)
             }
             when (section) {
@@ -191,7 +194,7 @@ fun PlayerRoot(
                         section = sectionOf(title.kind)
                     },
                     onDetails = { kind, id -> details(kind, id, Section.HOME) },
-                    onResume = { point -> resume(point, Section.HOME) },
+                    onResume = { point, how -> resume(point, Section.HOME, how) },
                     onWatchChannel = { channel ->
                         // Full screen; Back there goes to its group in Live TV.
                         channelToOpen = channel.id
@@ -212,7 +215,7 @@ fun PlayerRoot(
                     onSignOut = signOut,
                     update = update,
                     onDetails = { kind, id -> details(kind, id, Section.LIBRARY) },
-                    onResume = { point -> resume(point, Section.LIBRARY) },
+                    onResume = { point, how -> resume(point, Section.LIBRARY, how) },
                     onWatchChannel = { channel ->
                         // Full screen; Back there goes to its group in Live TV.
                         channelToOpen = channel.id
@@ -231,6 +234,7 @@ fun PlayerRoot(
                     VodKind.MOVIE, current, update, store, tabs,
                     openId = launchOpen?.takeIf { it.kind == VodKind.MOVIE && it.resumeKey == null }?.id,
                     openResume = launchOpen?.takeIf { it.kind == VodKind.MOVIE }?.resumeKey,
+                    openResumeAs = launchOpen?.resumeAs ?: ResumeAs.CHOOSE,
                     onOpenFinished = openFinished,
                     surpriseId = surprise?.takeIf { it.kind == VodKind.MOVIE }?.id,
                     onSurpriseShown = { surprise = null },
@@ -240,6 +244,7 @@ fun PlayerRoot(
                     VodKind.SERIES, current, update, store, tabs,
                     openId = launchOpen?.takeIf { it.kind == VodKind.SERIES && it.resumeKey == null }?.id,
                     openResume = launchOpen?.takeIf { it.kind == VodKind.SERIES }?.resumeKey,
+                    openResumeAs = launchOpen?.resumeAs ?: ResumeAs.CHOOSE,
                     onOpenFinished = openFinished,
                     surpriseId = surprise?.takeIf { it.kind == VodKind.SERIES }?.id,
                     onSurpriseShown = { surprise = null },

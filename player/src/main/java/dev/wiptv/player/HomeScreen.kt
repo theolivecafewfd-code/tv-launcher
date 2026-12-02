@@ -76,7 +76,7 @@ fun HomeScreen(
     header: @Composable () -> Unit,
     onPlay: (IndexedTitle) -> Unit,
     onDetails: (VodKind, Long) -> Unit,
-    onResume: (ResumePoint) -> Unit,
+    onResume: (ResumePoint, ResumeAs) -> Unit,
     onWatchChannel: (Channel) -> Unit,
     onSeeAllSports: () -> Unit,
 ) {
@@ -88,8 +88,11 @@ fun HomeScreen(
         }?.also { HomeFeature.pick = it }
     }
 
-    // Read each time Home opens, so it's up to date after watching something.
-    val resume = remember { store.resumePoints() }
+    // Menu (≡) on a Continue watching card: start over, mark watched, take it off the row…
+    val menu = rememberWatchMenu()
+    // Read each time Home opens, so it's up to date after watching something (and after a change
+    // from the Menu panel).
+    val resume = remember(menu.version) { store.resumePoints() }
     val sports = rememberSports(login)
 
     // Focus starts on Play once the card is there.
@@ -134,7 +137,16 @@ fun HomeScreen(
                         )
                     }
                     if (resume.isNotEmpty()) {
-                        item(key = "resume") { Box(show(1)) { ResumeShelf(resume, onResume, pinToStart = true) } }
+                        item(key = "resume") {
+                            Box(show(1)) {
+                                ResumeShelf(
+                                    resume,
+                                    onResume = { onResume(it, ResumeAs.CHOOSE) },
+                                    onMenu = { point -> menu.open(resumeChoices(store, login, point, onResume)) },
+                                    pinToStart = true,
+                                )
+                            }
+                        }
                     }
                     if (sports.visible) {
                         val index = if (resume.isNotEmpty()) 2 else 1
@@ -144,6 +156,7 @@ fun HomeScreen(
             }
         }
     }
+    WatchMenuHost(menu)
 }
 
 /** The big card: the artwork, darkened on the left and at the bottom for the text over it. */

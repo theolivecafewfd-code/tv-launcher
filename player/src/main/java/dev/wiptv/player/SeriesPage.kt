@@ -82,6 +82,8 @@ internal fun SeriesPage(
     inList: Boolean,
     onToggleList: () -> Unit,
     onPlayEpisode: (Episode, Long) -> Unit,
+    /** Menu (≡) on an episode: its watched choices. */
+    onEpisodeMenu: (Episode) -> Unit,
     onTrailer: (() -> Unit)?,
     onMoreInfo: () -> Unit,
     showMoreInfo: Boolean,
@@ -220,6 +222,7 @@ internal fun SeriesPage(
                 refresh = refresh,
                 store = store,
                 onPlayEpisode = onPlayEpisode,
+                onEpisodeMenu = onEpisodeMenu,
                 startKey = focusEpisode ?: resume?.key,
                 focusEpisode = focusEpisode,
                 episodeFocus = episodeFocus,
@@ -271,6 +274,7 @@ private fun EpisodesPanel(
     refresh: Int,
     store: VodStore,
     onPlayEpisode: (Episode, Long) -> Unit,
+    onEpisodeMenu: (Episode) -> Unit,
     /** The episode you're up to: the list opens at it. */
     startKey: String?,
     focusEpisode: String?,
@@ -353,6 +357,7 @@ private fun EpisodesPanel(
                         watched = "episode:${episode.id}" in watched,
                         onClick = { onPlayEpisode(episode, point?.position ?: 0) },
                         modifier = Modifier
+                            .onMenuKey { onEpisodeMenu(episode) }
                             .then(if ("episode:${episode.id}" == focusEpisode) Modifier.focusRequester(episodeFocus) else Modifier)
                             .then(if ("episode:${episode.id}" == entryKey) Modifier.focusRequester(entry) else Modifier),
                     )

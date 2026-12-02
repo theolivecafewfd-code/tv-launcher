@@ -59,6 +59,7 @@ import dev.wiptv.design.InfoSheet
 import dev.wiptv.design.DisplayTitles
 import dev.wiptv.design.Glass
 import dev.wiptv.design.PivotScrolling
+import dev.wiptv.design.WatchedBadge
 import dev.wiptv.design.WiptvColors
 import dev.wiptv.design.WiptvShapes
 import dev.wiptv.design.WiptvType
@@ -254,8 +255,31 @@ fun VodDetailScreen(
     }
     val scope = rememberCoroutineScope()
 
+    // Menu (≡): play from the beginning, mark watched or unwatched, My List.
+    val menu = rememberWatchMenu()
+    LaunchedEffect(menu.version) { if (menu.version > 0) refresh++ }
+    fun listChanged(now: Boolean) {
+        inList = now
+        onListChanged()
+    }
+    fun pageMenu() {
+        menu.open(
+            if (item.kind == VodKind.MOVIE) {
+                WatchChoices.film(store, item.id, item.name, item, m?.let { d -> { onPlay(moviePoint(d, 0), null) } }, ::listChanged)
+            } else {
+                WatchChoices.series(store, login, item, s, ::listChanged)
+            },
+        )
+    }
+    // A series counts as watched when every episode is: kept right as episodes are marked or
+    // watched, and when the provider adds new ones.
+    LaunchedEffect(s, watched) {
+        val d = s ?: return@LaunchedEffect
+        store.syncSeriesWatched(item.id, d.seasons.flatMap { d.episodes[it].orEmpty() }.map { "episode:${it.id}" })
+    }
+
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(modifier = Modifier.fillMaxSize().background(WiptvColors.background)) {
+        Box(modifier = Modifier.fillMaxSize().background(WiptvColors.background).onMenuKey(::pageMenu)) {
             // Full-screen artwork, faded on the left and at the bottom. Waits for the details so it
             // doesn't show the poster wash and then swap straight to the backdrop.
             CinematicBackdrop(
@@ -295,6 +319,9 @@ fun VodDetailScreen(
                         onListChanged()
                     },
                     onPlayEpisode = { episode, from -> s?.let { playEpisode(it, episode, from) } },
+                    onEpisodeMenu = { episode ->
+                        s?.let { d -> menu.open(WatchChoices.episode(store, login, item, d, episode) { playEpisode(d, episode, 0) }) }
+                    },
                     onTrailer = trailer?.let { t -> { openTrailer(context, t) } },
                     onMoreInfo = { showMore = true },
                     showMoreInfo = plotCut || cast != null,
@@ -508,7 +535,15 @@ fun VodDetailScreen(
                         item(key = "similar") {
                             SectionRow(title = "More like this", edge = 48.dp, modifier = Modifier.padding(top = 18.dp)) {
                                 items(similar, key = { it.key }) { other ->
-                                    PosterCard(name = other.name, posterUrl = other.poster, onClick = { onOpenOther(other) })
+                                    PosterCard(
+                                        name = other.name,
+                                        posterUrl = other.poster,
+                                        onClick = { onOpenOther(other) },
+                                        modifier = Modifier.onMenuKey {
+                                            menu.open(WatchChoices.film(store, other.id, other.name, other, null))
+                                        },
+                                        badges = { if (other.key in watched) WatchedBadge() },
+                                    )
                                 }
                             }
                         }
@@ -516,6 +551,7 @@ fun VodDetailScreen(
                 }
             }
         }
+        WatchMenuHost(menu)
     }
 
     if (showMore) {
