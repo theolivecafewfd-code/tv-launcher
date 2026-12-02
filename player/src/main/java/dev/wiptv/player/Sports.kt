@@ -254,6 +254,11 @@ class SportsGuide(
     val chosenGroups: Set<String> = emptySet(),
     /** False while only the channels are known and their guides are still being read. */
     val complete: Boolean = true,
+    /**
+     * The other channels in the groups looked through, whose guides weren't read (there wasn't
+     * room): still offered when the UK listings name them for a game, or they're a club's channel.
+     */
+    val more: List<Channel> = emptyList(),
 )
 
 /** A channel that might show a match, for the list you choose from. */
@@ -261,7 +266,7 @@ class ChannelOption(
     val channel: Channel,
     /** What the guide has on it at kick-off. */
     val programme: Programme?,
-    /** "Showing this game", "Football on", "Your groups" or "Sports channel". */
+    /** "Showing this game", "On TV for this game", "Club channel", "Football on", "Your groups" or "Sports channel". */
     val tag: String,
     /** The guide names both teams on it around kick-off. */
     val showing: Boolean,
@@ -297,6 +302,9 @@ object SportsCache {
     private const val BROADCASTER_CHANNELS = 50
     private const val OTHER_GROUPS = 10
 
+    /** The most groups named for a big broadcaster ("UK | Sky Sports") that are always looked through. */
+    private const val BROADCASTER_GROUPS = 8
+
     /**
      * Finds your provider's sports channels without you choosing a group: the Premier League groups
      * first (every channel in them), then the groups named for sport (UK and Irish ones before
@@ -312,9 +320,13 @@ object SportsCache {
             .map { it to SportsChannels.groupScore(it.name) }
             .filter { it.second > 0 }
             .sortedByDescending { it.second }
-        // Premier League groups first, but never all the places: the UK sports groups come too.
-        val leagues = ranked.filter { SportsChannels.isLeagueGroup(it.first.name) }.take(MAX_GROUPS - OTHER_GROUPS)
-        val groups = yours + leagues + ranked.filter { it !in leagues }.take(MAX_GROUPS - leagues.size)
+        // Premier League groups first, but never all the places: the groups named for the big
+        // broadcasters ("UK | Sky Sports") always come too, then the other sports groups.
+        val (leagueRanked, otherRanked) = ranked.partition { SportsChannels.isLeagueGroup(it.first.name) }
+        val leagues = leagueRanked.take(MAX_GROUPS - OTHER_GROUPS)
+        val broadcasterGroups = otherRanked.filter { SportsChannels.isBroadcasterGroup(it.first.name) }.take(BROADCASTER_GROUPS)
+        val others = otherRanked.filter { it !in broadcasterGroups }.take((MAX_GROUPS - leagues.size - broadcasterGroups.size).coerceAtLeast(0))
+        val groups = yours + leagues + broadcasterGroups + others
         val found = mutableListOf<Pair<Channel, Int>>()
         val leagueGroups = mutableSetOf<String>()
         for ((group, groupScore) in groups) {
@@ -348,8 +360,9 @@ object SportsCache {
             .toSet()
         val keep = broadcasters + best.filter { it.id !in broadcasters }.take(MAX_CHANNELS - broadcasters.size).map { it.id }
         val channels = best.filter { it.id in keep }
+        val more = best.filter { it.id !in keep }
         // The channels first, so ones named for a game or team show while the guides are read.
-        onChannels(SportsGuide(System.currentTimeMillis(), channels, emptyMap(), leagueGroups, chosen, complete = false))
+        onChannels(SportsGuide(System.currentTimeMillis(), channels, emptyMap(), leagueGroups, chosen, complete = false, more = more))
         val programmes = mutableMapOf<Long, List<Programme>>()
         for (batch in channels.chunked(4)) {
             coroutineScope {
@@ -366,7 +379,7 @@ object SportsCache {
                 }.awaitAll()
             }.forEach { (id, list) -> programmes[id] = list }
         }
-        return SportsGuide(System.currentTimeMillis(), channels, programmes, leagueGroups, chosen).also { guide = it }
+        return SportsGuide(System.currentTimeMillis(), channels, programmes, leagueGroups, chosen, more = more).also { guide = it }
     }
 
     /** Your provider's Sky Sports News, once found (null: not found), and whose login that was. */
@@ -411,12 +424,17 @@ object SportsChannels {
     private val HOME = Regex("(^|[^a-z])(uk|ie|irl|ireland|gb|eng|england)([^a-z]|$)")
     private val BROADCASTERS = listOf(
         "sky sports", "tnt sport", "bt sport", "premier sports", "amazon", "prime video", "dazn",
-        "viaplay", "premier league", "mutv", "lfc tv", "lfctv", "virgin media",
+        "viaplay", "premier league", "mutv", "lfc tv", "lfctv", "chelsea tv", "virgin media",
     )
     private val SPORTY = listOf("sport", "football", "soccer", "match", "event", "bein", "espn", "setanta", "fubo")
 
     /** Short names that must stand alone ("epl", not the middle of "replay"). */
     private val WORDS = Regex("(^|[^a-z])(epl|ppv|rte)([^a-z]|$)")
+
+    /** A group named for one of the big broadcasters ("UK | Sky Sports", "TNT Sports"), not the league itself. */
+    fun isBroadcasterGroup(name: String) = name.lowercase().let { n ->
+        !isLeagueGroup(n) && BROADCASTERS.any { it != "premier league" && it in n }
+    }
 
     fun isSportsGroup(name: String) = name.lowercase().let { n ->
         "sport" in n || "football" in n || "event" in n || isLeagueGroup(n) || WORDS.containsMatchIn(n)
@@ -511,7 +529,8 @@ object SportsMatcher {
      * - "Showing this game": its guide names both teams around kick-off, or its own name does
      *   (a provider's channel for the one game);
      * - "On TV for this game": the UK listings name it for this game;
-     * - "Team channel": a Premier League group's channel named for one of the teams;
+     * - "Club channel": a club's own channel (LFC TV, MUTV…), or a Premier League group's channel
+     *   named for one of the teams;
      * - "Football on": football is on at kick-off, your groups' channels first;
      * - then the rest of the channels in the groups you chose ("Channel groups"): "Your groups";
      * - "Sports channel": a few of the big UK and Irish sports channels, in case; only while you
@@ -521,6 +540,7 @@ object SportsMatcher {
         val home = aliases(match.home)
         val away = aliases(match.away)
         val listed = listing?.channels.orEmpty().flatMap { channelKeys(it) }
+        val clubTv = clubChannels(match)
         val showing = mutableListOf<Pair<ChannelOption, Int>>()
         val onTv = mutableListOf<ChannelOption>()
         val team = mutableListOf<ChannelOption>()
@@ -558,17 +578,46 @@ object SportsMatcher {
                     showing += ChannelOption(channel, atKickOff, "Showing this game", showing = true, yours = mine) to 5
                 listed.any { l -> keys.any { k -> sameChannel(l, k) } } ->
                     onTv += ChannelOption(channel, atKickOff, "On TV for this game", showing = true, yours = mine)
-                inLeagueGroup && (home.any { it in name } || away.any { it in name }) ->
-                    team += ChannelOption(channel, atKickOff, "Team channel", showing = false, yours = mine)
+                clubTv.any { it in name } || inLeagueGroup && (home.any { it in name } || away.any { it in name }) ->
+                    team += ChannelOption(channel, atKickOff, "Club channel", showing = false, yours = mine)
                 mine && footballOn -> yoursFootball += ChannelOption(channel, atKickOff, "Football on", showing = false, yours = true)
                 mine -> yours += ChannelOption(channel, atKickOff, "Your groups", showing = false, yours = true)
                 footballOn -> football += ChannelOption(channel, atKickOff, "Football on", showing = false)
                 SportsChannels.channelScore(channel.name) >= 4 -> rest += ChannelOption(channel, atKickOff, "Sports channel", showing = false)
             }
         }
+        // Channels whose guides weren't read: only the ones the listings name, and clubs' own.
+        val read = guide.channels.mapTo(HashSet()) { it.id }
+        for (channel in guide.more) {
+            if (channel.id in read) continue
+            val name = normalise(channel.name)
+            val keys = channelKeys(channel.name)
+            val mine = channel.groupId in guide.chosenGroups
+            when {
+                listed.any { l -> keys.any { k -> sameChannel(l, k) } } ->
+                    onTv += ChannelOption(channel, null, "On TV for this game", showing = true, yours = mine)
+                clubTv.any { it in name } -> team += ChannelOption(channel, null, "Club channel", showing = false, yours = mine)
+            }
+        }
         val fallback = if (guide.chosenGroups.isEmpty()) rest.take(others) else emptyList()
         return showing.sortedByDescending { it.second }.map { it.first } + onTv + team + yoursFootball + football + yours + fallback
     }
+
+    /** The clubs' own channels, by the club's name as ESPN gives it (normalised). */
+    private val CLUB_TV = mapOf(
+        "liverpool" to listOf(" lfc tv ", " lfctv "),
+        "manchester united" to listOf(" mutv "),
+        "chelsea" to listOf(" chelsea tv "),
+        "real madrid" to listOf(" real madrid tv "),
+        "barcelona" to listOf(" barca tv ", " barca one "),
+        "celtic" to listOf(" celtic tv "),
+        "rangers" to listOf(" rangers tv "),
+    )
+
+    private fun clubChannels(match: Match): List<String> =
+        listOf(match.home, match.away).flatMap { side ->
+            listOf(side.name, side.shortName).flatMap { CLUB_TV[normalise(it).trim()].orEmpty() }
+        }.distinct()
 
     private val FOOTBALL = listOf(" premier league ", " football ", " soccer ", " epl ")
 

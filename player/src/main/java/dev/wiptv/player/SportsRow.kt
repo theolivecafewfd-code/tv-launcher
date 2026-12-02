@@ -822,10 +822,14 @@ private fun MatchInfoPanel(match: Match, state: SportsRowState, onDismiss: () ->
     val firstRow = remember { FocusRequester() }
     val listing = state.listingFor(match)
     val picked = state.picked[match.id]
-    // Only channels that are about this game; not the "something sporty" fallbacks.
-    val yours = remember(match.id, state.guideReady, state.guideComplete, state.listingsReady, state.chosenGroups) {
-        if (match.finished) emptyList() else state.options(match).filter { it.showing || it.yours || it.tag == "Team channel" }
+    // Only channels that are about this game; not the "something sporty" fallbacks. Under "On TV":
+    // the ones showing it (the listings or their guide say so) and the clubs' channels; then yours.
+    val options = remember(match.id, state.guideReady, state.guideComplete, state.listingsReady, state.chosenGroups) {
+        if (match.finished) emptyList() else state.options(match)
     }
+    val onTv = remember(options) { options.filter { it.showing || it.tag == "Club channel" } }
+    val yoursOnly = remember(options) { options.filter { it.yours && !(it.showing || it.tag == "Club channel") } }
+    val yours = remember(onTv, yoursOnly) { onTv + yoursOnly }
     LaunchedEffect(yours.isNotEmpty()) {
         repeat(20) {
             if (runCatching { (if (yours.isNotEmpty()) firstRow else close).requestFocus() }.isSuccess) return@LaunchedEffect
@@ -865,32 +869,44 @@ private fun MatchInfoPanel(match: Match, state: SportsRowState, onDismiss: () ->
                     state.listingsFailed -> Text(text = "Couldn't reach the TV listings.", style = WiptvType.metadata.copy(color = WiptvColors.quiet))
                     else -> Text(text = "Checking the TV listings…", style = WiptvType.metadata.copy(color = WiptvColors.quiet))
                 }
-                PanelLabel("YOUR CHANNELS")
+                if (onTv.isEmpty()) {
+                    Text(
+                        text = when {
+                            !state.guideComplete -> "Looking through your channels…"
+                            listing != null -> "None of your channels match these yet."
+                            else -> "None of your channels name this game yet. Look again nearer kick-off."
+                        },
+                        modifier = Modifier.padding(top = 4.dp),
+                        style = WiptvType.hint.copy(color = WiptvColors.quiet),
+                    )
+                }
+                if (onTv.isEmpty() && yoursOnly.isNotEmpty()) PanelLabel("YOUR CHANNELS") else Spacer(Modifier.height(8.dp))
+            }
+        }
+        if (!match.finished && yours.isNotEmpty()) {
+            LazyColumn(state = yoursList, modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                itemsIndexed(onTv, key = { _, o -> o.channel.id }) { index, option ->
+                    ChannelOptionRow(
+                        option = option,
+                        chosen = option.channel.id == picked?.id,
+                        onClick = { state.setPick(match, option.channel) },
+                        modifier = if (index == 0) Modifier.focusRequester(firstRow) else Modifier,
+                    )
+                }
+                if (onTv.isNotEmpty() && yoursOnly.isNotEmpty()) {
+                    item(key = "yours-label") { Box(Modifier.padding(start = 10.dp)) { PanelLabel("YOUR CHANNELS") } }
+                }
+                itemsIndexed(yoursOnly, key = { _, o -> o.channel.id }) { index, option ->
+                    ChannelOptionRow(
+                        option = option,
+                        chosen = option.channel.id == picked?.id,
+                        onClick = { state.setPick(match, option.channel) },
+                        modifier = if (index == 0 && onTv.isEmpty()) Modifier.focusRequester(firstRow) else Modifier,
+                    )
+                }
             }
         }
         if (!match.finished) {
-            when {
-                yours.isNotEmpty() -> LazyColumn(state = yoursList, modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    itemsIndexed(yours, key = { _, o -> o.channel.id }) { index, option ->
-                        ChannelOptionRow(
-                            option = option,
-                            chosen = option.channel.id == picked?.id,
-                            onClick = { state.setPick(match, option.channel) },
-                            modifier = if (index == 0) Modifier.focusRequester(firstRow) else Modifier,
-                        )
-                    }
-                }
-                !state.guideComplete -> Text(
-                    text = "Looking through your channels…",
-                    modifier = Modifier.padding(start = 10.dp),
-                    style = WiptvType.metadata.copy(color = WiptvColors.quiet),
-                )
-                else -> Text(
-                    text = "None of your channels name this game yet. Look again nearer kick-off.",
-                    modifier = Modifier.padding(start = 10.dp),
-                    style = WiptvType.metadata.copy(color = WiptvColors.quiet),
-                )
-            }
             Text(
                 text = "Not on yet. From ${kickOffTime(match.kickOff - NOT_ON_YET_MS)} " +
                     (if (picked != null) "OK on the card plays ${ChannelLabels.of(picked.name).name}." else "you can watch it from here."),
