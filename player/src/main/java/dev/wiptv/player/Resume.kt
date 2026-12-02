@@ -128,6 +128,52 @@ class VodStore(context: Context) {
         }
     }
 
+    /**
+     * Marks films or episodes ("movie:<id>", "episode:<id>") as watched, or not. Either way they
+     * leave Continue watching: watched ones are done, and unwatched ones start again from the top.
+     */
+    fun setWatched(keys: Collection<String>, value: Boolean) {
+        if (keys.isEmpty()) return
+        synchronized(lock) {
+            val set = keys.toSet()
+            prefs.edit().putStringSet("watched", if (value) watched() + set else watched() - set).apply()
+            val points = readResumePoints()
+            val kept = points.filterNot { it.key in set }
+            if (kept.size != points.size) write(kept)
+        }
+    }
+
+    /**
+     * Keeps a series' own mark ("series:<id>", the tick on its poster) in step with its episodes:
+     * there when every one of [episodeKeys] is watched, gone otherwise.
+     */
+    fun syncSeriesWatched(seriesId: Long, episodeKeys: Collection<String>) {
+        synchronized(lock) {
+            val current = watched()
+            val key = "series:$seriesId"
+            val all = episodeKeys.isNotEmpty() && current.containsAll(episodeKeys)
+            if (all != (key in current)) prefs.edit().putStringSet("watched", if (all) current + key else current - key).apply()
+        }
+    }
+
+    /** Takes a film or episode off Continue watching, without marking it watched. */
+    fun removeResume(key: String) {
+        synchronized(lock) {
+            val points = readResumePoints()
+            val kept = points.filterNot { it.key == key }
+            if (kept.size != points.size) write(kept)
+        }
+    }
+
+    /** Takes a series' episode off Continue watching. */
+    fun removeSeriesResume(seriesId: Long) {
+        synchronized(lock) {
+            val points = readResumePoints()
+            val kept = points.filterNot { it.seriesId == seriesId }
+            if (kept.size != points.size) write(kept)
+        }
+    }
+
     fun favourites(): List<VodItem> = runCatching {
         val array = JSONArray(prefs.getString("favourites", "[]"))
         (0 until array.length()).map { i ->

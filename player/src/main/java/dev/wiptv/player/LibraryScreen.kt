@@ -43,6 +43,7 @@ import dev.wiptv.design.ContinueGap
 import dev.wiptv.design.PivotScrolling
 import dev.wiptv.design.PosterCard
 import dev.wiptv.design.SectionRow
+import dev.wiptv.design.WatchedBadge
 import dev.wiptv.design.WiptvColors
 import dev.wiptv.design.WiptvShapes
 import dev.wiptv.design.WiptvType
@@ -153,10 +154,12 @@ fun LibraryScreen(
     onSignOut: () -> Unit,
     update: UpdateHandle,
     onDetails: (VodKind, Long) -> Unit,
-    onResume: (ResumePoint) -> Unit,
+    onResume: (ResumePoint, ResumeAs) -> Unit,
     onWatchChannel: (Channel) -> Unit,
 ) {
     val context = LocalContext.current
+    // Menu (≡) on a card or poster: play from the beginning, mark watched or unwatched, My List…
+    val menu = rememberWatchMenu()
     val picks = rememberTrendingPicks()
 
     // Your rows: the built-in ones and your provider's categories (films, then series).
@@ -186,8 +189,21 @@ fun LibraryScreen(
     val arranged = GroupPrefs.arrange(allShelves, order)
     val shelves = arranged.filter { it.id in shownIds }
 
-    val resume = remember(editing) { store.resumePoints() }
-    val myList = remember(editing) { store.favourites() }
+    val resume = remember(editing, menu.version) { store.resumePoints() }
+    val myList = remember(editing, menu.version) { store.favourites() }
+    val watched = remember(menu.version) { store.watched() }
+    // Menu on a poster: a film or a series, as on its own page.
+    val posterMenu: (ShelfTitle) -> Unit = { t ->
+        val item = VodItem(t.kind, t.id, t.name, t.poster, "", null, null, backdrop = t.backdrop)
+        menu.open(
+            if (t.kind == VodKind.MOVIE) {
+                val point = store.resumePoint("movie:${t.id}")
+                WatchChoices.film(store, t.id, t.name, item, point?.let { p -> { onResume(p, ResumeAs.START_OVER) } })
+            } else {
+                WatchChoices.series(store, login, item, null)
+            },
+        )
+    }
     val channels = remember(editing) { FavouritePrefs(context).load() }
 
     val first = remember { FocusRequester() }
@@ -224,13 +240,17 @@ fun LibraryScreen(
                     for (shelf in shelves) {
                         when {
                             shelf.id == "resume" -> if (resume.isNotEmpty()) item(key = "resume") {
-                                ResumeShelf(resume, onResume)
+                                ResumeShelf(
+                                    resume,
+                                    onResume = { onResume(it, ResumeAs.CHOOSE) },
+                                    onMenu = { point -> menu.open(resumeChoices(store, login, point, onResume)) },
+                                )
                             }
                             shelf.id == "mylist_films" || shelf.id == "mylist_shows" -> {
                                 val kind = if (shelf.id == "mylist_films") VodKind.MOVIE else VodKind.SERIES
                                 val list = myList.filter { it.kind == kind }
                                 if (list.isNotEmpty()) item(key = shelf.id) {
-                                    PosterShelf(shelf.name, list.map { ShelfTitle(it.key, it.kind, it.id, it.name, it.poster, it.backdrop) }, onDetails)
+                                    PosterShelf(shelf.name, list.map { ShelfTitle(it.key, it.kind, it.id, it.name, it.poster, it.backdrop) }, onDetails, watched, posterMenu)
                                 }
                             }
                             shelf.id == "channels" -> if (channels.isNotEmpty()) item(key = "channels") {
@@ -240,7 +260,7 @@ fun LibraryScreen(
                                 val kind = if (shelf.id == "new_films") VodKind.MOVIE else VodKind.SERIES
                                 var titles by remember { mutableStateOf<List<IndexedTitle>?>(null) }
                                 LaunchedEffect(kind) { titles = withContext(Dispatchers.IO) { CatalogIndex.newest(context, kind) } }
-                                PosterShelf(shelf.name, titles?.map { ShelfTitle(it.kind.name + it.id, it.kind, it.id, it.name, it.poster, null) }, onDetails)
+                                PosterShelf(shelf.name, titles?.map { ShelfTitle(it.kind.name + it.id, it.kind, it.id, it.name, it.poster, null) }, onDetails, watched, posterMenu)
                             }
                             shelf.id == "trend_films" || shelf.id == "trend_shows" -> {
                                 val kind = if (shelf.id == "trend_films") VodKind.MOVIE else VodKind.SERIES
@@ -251,6 +271,8 @@ fun LibraryScreen(
                                             ShelfTitle(it.title.kind.name + it.title.id, kind, it.title.id, it.trending.name, it.trending.poster, it.trending.backdrop)
                                         },
                                         onDetails,
+                                        watched,
+                                        posterMenu,
                                     )
                                 }
                             }
@@ -271,6 +293,8 @@ fun LibraryScreen(
                                     shelf.name,
                                     cache.items[categoryId]?.map { ShelfTitle(it.key, it.kind, it.id, it.name, it.poster, it.backdrop) },
                                     onDetails,
+                                    watched,
+                                    posterMenu,
                                 )
                             }
                         }
@@ -315,6 +339,8 @@ fun LibraryScreen(
         )
     }
 
+    WatchMenuHost(menu)
+
     if (showAccount) {
         Dialog(onDismissRequest = { showAccount = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             AccountScreen(login = login, update = update, onSignOut = onSignOut)
@@ -331,7 +357,12 @@ private data class ShelfTitle(val key: String, val kind: VodKind, val id: Long, 
  * slides to the start of the row) and My Page.
  */
 @Composable
-internal fun ResumeShelf(resume: List<ResumePoint>, onResume: (ResumePoint) -> Unit, pinToStart: Boolean = false) {
+internal fun ResumeShelf(
+    resume: List<ResumePoint>,
+    onResume: (ResumePoint) -> Unit,
+    onMenu: (ResumePoint) -> Unit = {},
+    pinToStart: Boolean = false,
+) {
     val focusedCard = rememberFocusedCard()
     val rowStart = rememberRowStart()
     SectionRow(
@@ -353,7 +384,7 @@ internal fun ResumeShelf(resume: List<ResumePoint>, onResume: (ResumePoint) -> U
                 focused = focusedCard.focused == point.key,
                 onFocusChange = { focusedCard.onFocus(point.key, it) },
                 onClick = { onResume(point) },
-                modifier = rowStart.card(point.key),
+                modifier = rowStart.card(point.key).onMenuKey { onMenu(point) },
             )
         }
     }
@@ -361,7 +392,13 @@ internal fun ResumeShelf(resume: List<ResumePoint>, onResume: (ResumePoint) -> U
 
 /** A row of posters (null while it loads: placeholders, so the remote still moves one row at a time). */
 @Composable
-private fun PosterShelf(title: String, titles: List<ShelfTitle>?, onDetails: (VodKind, Long) -> Unit) {
+private fun PosterShelf(
+    title: String,
+    titles: List<ShelfTitle>?,
+    onDetails: (VodKind, Long) -> Unit,
+    watched: Set<String>,
+    onMenu: (ShelfTitle) -> Unit,
+) {
     if (titles != null && titles.isEmpty()) return
     val rowStart = rememberRowStart()
     SectionRow(title = title, edge = Edge, rowModifier = rowStart.rowModifier(titles?.firstOrNull()?.key)) {
@@ -373,7 +410,8 @@ private fun PosterShelf(title: String, titles: List<ShelfTitle>?, onDetails: (Vo
                     name = t.name,
                     posterUrl = t.poster,
                     onClick = { onDetails(t.kind, t.id) },
-                    modifier = rowStart.card(t.key),
+                    modifier = rowStart.card(t.key).onMenuKey { onMenu(t) },
+                    badges = { if ("${t.kind.name.lowercase()}:${t.id}" in watched) WatchedBadge() },
                 )
             }
         }

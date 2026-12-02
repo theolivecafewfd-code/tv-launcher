@@ -5,6 +5,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -229,6 +232,26 @@ fun PosterCard(
                 ),
             )
         }
+    }
+}
+
+/**
+ * The small "watched" tick on a poster's corner: a dark disc with a ✓ in the positive colour, so
+ * it reads on any artwork and isn't mistaken for focus, selection or a favourite.
+ */
+@Composable
+fun WatchedBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(24.dp)
+            .background(Color.Black.copy(alpha = 0.72f), CircleShape)
+            .border(1.dp, WiptvColors.positive.copy(alpha = 0.6f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "✓",
+            style = WiptvType.caption.copy(fontSize = 13.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, color = WiptvColors.positive),
+        )
     }
 }
 

@@ -66,6 +66,7 @@ import dev.wiptv.design.DisplayTitles
 import dev.wiptv.design.PivotScrolling
 import dev.wiptv.design.PosterHeight
 import dev.wiptv.design.PosterWidth
+import dev.wiptv.design.WatchedBadge
 import dev.wiptv.design.WiptvColors
 import dev.wiptv.design.WiptvType
 import dev.wiptv.design.wiptvSpotlight
@@ -133,6 +134,8 @@ fun CatalogScreen(
     openId: Long? = null,
     /** A Continue watching key the launcher asked to resume: offers the same choice as Library. */
     openResume: String? = null,
+    /** What to do with it: offer the choice, start it over, or open its series on that episode. */
+    openResumeAs: ResumeAs = ResumeAs.CHOOSE,
     /** Called when that title is closed, so the player can hand back to the launcher. */
     onOpenFinished: () -> Unit = {},
     /** A surprise pick (the header's dice): its details page opens, and [onSurpriseShown] clears it. */
@@ -152,8 +155,12 @@ fun CatalogScreen(
     var attempt by remember { mutableIntStateOf(0) }
     val itemsByCategory = cache.items
     var detail by remember { mutableStateOf<VodItem?>(null) }
+    // Menu (≡) on a poster: play from the beginning, mark watched or unwatched, My List.
+    val menu = rememberWatchMenu()
     var playing by remember { mutableStateOf<ResumePoint?>(null) }
     var playingNext by remember { mutableStateOf<NextUp?>(null) }
+    // The ✓ on watched posters, read again after a Menu change, a film ending or a page closing.
+    val watched = remember(menu.version, playing, detail) { store.watched() }
     // The Continue / Episodes choice for something opened from the launcher's Continue watching.
     var choosing by remember { mutableStateOf<ResumePoint?>(null) }
     // The episode a series page opened from that choice lands on.
@@ -217,7 +224,17 @@ fun CatalogScreen(
         val key = openResume ?: return@LaunchedEffect
         val point = store.resumePoint(key) ?: return@LaunchedEffect
         openedFromLauncher = true
-        choosing = point
+        when (openResumeAs) {
+            ResumeAs.CHOOSE -> choosing = point
+            ResumeAs.START_OVER -> resumePlaying(point.copy(position = 0))
+            ResumeAs.EPISODES -> {
+                val item = catalogueItemFor(point) ?: resumeItemFor(point)
+                if (item != null) {
+                    focusEpisode = point.key
+                    detail = item
+                } else onOpenFinished()
+            }
+        }
     }
     LaunchedEffect(openId) {
         val id = openId ?: return@LaunchedEffect
@@ -403,9 +420,20 @@ fun CatalogScreen(
                             itemsIndexed(posters, key = { _, item -> item.key }) { index, item ->
                                 GridPoster(
                                     item = item,
+                                    watched = item.key in watched,
                                     onClick = { detail = item },
                                     onFocused = { peeked = item },
                                     modifier = Modifier
+                                        .onMenuKey {
+                                            menu.open(
+                                                if (item.kind == VodKind.MOVIE) {
+                                                    val point = store.resumePoint(item.key)
+                                                    WatchChoices.film(store, item.id, item.name, item, point?.let { p -> { resumePlaying(p.copy(position = 0)) } })
+                                                } else {
+                                                    WatchChoices.series(store, login, item, null)
+                                                },
+                                            )
+                                        }
                                         .then(if (index == 0) Modifier.focusRequester(firstPoster) else Modifier)
                                         .then(
                                             // Left from the first column opens the categories (one
@@ -456,6 +484,8 @@ fun CatalogScreen(
             onClose = { filtering = false },
         )
     }
+
+    WatchMenuHost(menu)
 
     detail?.let { item ->
         // A fresh page for each title (More like this swaps one for another).
@@ -578,7 +608,7 @@ fun CatalogScreen(
  * one's name turns bold and gains its year.
  */
 @Composable
-private fun GridPoster(item: VodItem, onClick: () -> Unit, onFocused: () -> Unit, modifier: Modifier = Modifier) {
+private fun GridPoster(item: VodItem, watched: Boolean, onClick: () -> Unit, onFocused: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     val title = remember(item.name, item.year) { DisplayTitles.withoutYear(item.name, item.year) }
     Column(modifier = Modifier.width(PosterWidth + ArtFocusGap * 2)) {
@@ -608,6 +638,7 @@ private fun GridPoster(item: VodItem, onClick: () -> Unit, onFocused: () -> Unit
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            if (watched) WatchedBadge(Modifier.align(Alignment.TopStart).padding(6.dp))
         }
         val year = item.year?.takeIf { it.isNotBlank() }
         Text(

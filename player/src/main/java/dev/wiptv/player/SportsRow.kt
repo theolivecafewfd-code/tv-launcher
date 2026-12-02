@@ -751,7 +751,7 @@ internal fun ChannelPanel(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SidePanel(
+internal fun SidePanel(
     onDismiss: () -> Unit,
     clear: Boolean = false,
     restoreFocus: (suspend () -> Unit)? = null,
