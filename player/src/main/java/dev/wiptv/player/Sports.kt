@@ -290,6 +290,14 @@ object SportsCache {
     private const val MAX_GROUPS = 20
 
     /**
+     * Places kept for the big broadcasters' channels (Sky Sports, TNT and so on), so a lot of
+     * Premier League or chosen groups' channels can't crowd them out, and groups kept for ones
+     * that aren't Premier League groups (like "UK | Sky Sports").
+     */
+    private const val BROADCASTER_CHANNELS = 50
+    private const val OTHER_GROUPS = 10
+
+    /**
      * Finds your provider's sports channels without you choosing a group: the Premier League groups
      * first (every channel in them), then the groups named for sport (UK and Irish ones before
      * others) and the channels in them that look like sport (Sky Sports, TNT, Premier Sports,
@@ -299,12 +307,14 @@ object SportsCache {
     suspend fun loadGuide(login: Login, chosen: Set<String> = emptySet(), onChannels: (SportsGuide) -> Unit = {}): SportsGuide {
         val all = Xtream.liveGroups(login)
         val yours = all.filter { it.id in chosen }.map { it to SportsChannels.groupScore(it.name) }
-        val groups = yours + all
+        val ranked = all
             .filter { it.id !in chosen }
             .map { it to SportsChannels.groupScore(it.name) }
             .filter { it.second > 0 }
             .sortedByDescending { it.second }
-            .take(MAX_GROUPS)
+        // Premier League groups first, but never all the places: the UK sports groups come too.
+        val leagues = ranked.filter { SportsChannels.isLeagueGroup(it.first.name) }.take(MAX_GROUPS - OTHER_GROUPS)
+        val groups = yours + leagues + ranked.filter { it !in leagues }.take(MAX_GROUPS - leagues.size)
         val found = mutableListOf<Pair<Channel, Int>>()
         val leagueGroups = mutableSetOf<String>()
         for ((group, groupScore) in groups) {
@@ -328,7 +338,16 @@ object SportsCache {
                 }
             }
         }
-        val channels = found.distinctBy { it.first.id }.sortedByDescending { it.second }.map { it.first }.take(MAX_CHANNELS)
+        val best = found.distinctBy { it.first.id }.sortedByDescending { it.second }.map { it.first }
+        // The big broadcasters' channels always get in, even when the Premier League groups and
+        // yours have more channels than there's room for.
+        val broadcasters = best
+            .filter { it.groupId !in chosen && it.groupId !in leagueGroups && SportsChannels.channelScore(it.name) >= 4 }
+            .take(BROADCASTER_CHANNELS)
+            .map { it.id }
+            .toSet()
+        val keep = broadcasters + best.filter { it.id !in broadcasters }.take(MAX_CHANNELS - broadcasters.size).map { it.id }
+        val channels = best.filter { it.id in keep }
         // The channels first, so ones named for a game or team show while the guides are read.
         onChannels(SportsGuide(System.currentTimeMillis(), channels, emptyMap(), leagueGroups, chosen, complete = false))
         val programmes = mutableMapOf<Long, List<Programme>>()
@@ -472,14 +491,14 @@ object SportsMatcher {
 
     /**
      * Whether a provider's channel ([provider], normalised) is the listed one ([listed]): the listed
-     * name, then nothing but quality and country tags, so "Sky Sports+" isn't every Sky Sports
-     * channel and "TNT Sports 1" isn't "TNT Sports 10".
+     * name, then nothing or a quality or country tag (whatever follows that), so "Sky Sports+" isn't
+     * every Sky Sports channel and "TNT Sports 1" isn't "TNT Sports 10".
      */
     private fun sameChannel(listed: String, provider: String): Boolean {
         val at = provider.indexOf(listed)
         if (at < 0) return false
         val rest = provider.substring(at + listed.length).trim()
-        return rest.isEmpty() || rest.split(' ').all { it in TAGS }
+        return rest.isEmpty() || rest.split(' ').first() in TAGS
     }
 
     private val TAGS = setOf(

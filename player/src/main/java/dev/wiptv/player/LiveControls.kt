@@ -229,7 +229,7 @@ internal fun LiveOverlay(
                                     LiveControl.CHANNELS -> PlayerGlyph.LIST
                                     LiveControl.GUIDE -> PlayerGlyph.GUIDE
                                     LiveControl.SPORT -> PlayerGlyph.TROPHY
-                                    else -> PlayerGlyph.SLIDERS
+                                    else -> PlayerGlyph.SLEEP
                                 },
                                 lit = lit == control,
                                 size = 40,
@@ -288,7 +288,7 @@ internal fun LiveOverlay(
 
 /** A button with its name over it while it's highlighted, like a tooltip. */
 @Composable
-private fun Labelled(label: String, lit: Boolean, content: @Composable () -> Unit) {
+internal fun Labelled(label: String, lit: Boolean, content: @Composable () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         // As wide as the button, so a longer name spills either side of it rather than spacing the row out.
         Box(modifier = Modifier.width(40.dp).height(30.dp), contentAlignment = Alignment.Center) {
@@ -311,7 +311,7 @@ private fun Labelled(label: String, lit: Boolean, content: @Composable () -> Uni
 
 /** Audio or Subtitles: a pill with its symbol, white while highlighted. */
 @Composable
-private fun TrackPill(glyph: PlayerGlyph, text: String, lit: Boolean) {
+internal fun TrackPill(glyph: PlayerGlyph, text: String, lit: Boolean) {
     Row(
         modifier = Modifier
             .padding(bottom = 4.dp)
