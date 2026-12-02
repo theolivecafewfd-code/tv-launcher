@@ -1,6 +1,6 @@
 package dev.wiptv.player
 
-import dev.wiptv.design.wiptvBackground
+import dev.wiptv.design.wiptvSpotlight
 import dev.wiptv.design.glass
 import dev.wiptv.design.Wordmark
 import dev.wiptv.design.WiptvType
@@ -92,7 +92,7 @@ fun AccountScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .wiptvBackground()
+            .wiptvSpotlight()
             .padding(horizontal = 48.dp, vertical = 32.dp),
     ) {
         UpdatePill(update, modifier = Modifier.align(Alignment.TopEnd))

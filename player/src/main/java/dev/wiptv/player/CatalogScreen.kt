@@ -68,6 +68,7 @@ import dev.wiptv.design.PosterHeight
 import dev.wiptv.design.PosterWidth
 import dev.wiptv.design.WiptvColors
 import dev.wiptv.design.WiptvType
+import dev.wiptv.design.wiptvSpotlight
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -321,7 +322,7 @@ fun CatalogScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(WiptvColors.background)) {
+    Box(modifier = Modifier.fillMaxSize().wiptvSpotlight()) {
         Column(modifier = Modifier.fillMaxSize().padding(top = 20.dp)) {
             Box(modifier = Modifier.padding(horizontal = ScreenEdge)) { tabs() }
 

@@ -61,7 +61,7 @@ import dev.wiptv.design.WiptvType
 import dev.wiptv.design.focusOutline
 import dev.wiptv.design.glass
 import dev.wiptv.design.selectedMarker
-import dev.wiptv.design.wiptvBackground
+import dev.wiptv.design.wiptvSpotlight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -372,7 +372,7 @@ fun LiveScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .wiptvBackground()
+            .wiptvSpotlight()
             .onPreviewKeyEvent { event ->
                 // Play/Pause goes full screen on the preview from anywhere on this screen.
                 val key = event.nativeKeyEvent.keyCode

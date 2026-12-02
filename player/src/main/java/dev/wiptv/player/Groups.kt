@@ -1,6 +1,6 @@
 package dev.wiptv.player
 
-import dev.wiptv.design.wiptvBackground
+import dev.wiptv.design.wiptvSpotlight
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -102,7 +102,7 @@ fun GroupEditor(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .wiptvBackground()
+                .wiptvSpotlight()
                 .padding(top = 24.dp, start = 48.dp, end = 48.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -48,7 +48,7 @@ import dev.wiptv.design.WiptvShapes
 import dev.wiptv.design.WiptvType
 import dev.wiptv.design.rememberRowStart
 import dev.wiptv.design.rememberFocusedCard
-import dev.wiptv.design.wiptvBackground
+import dev.wiptv.design.wiptvSpotlight
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -201,7 +201,7 @@ fun LibraryScreen(
     }
     var showAccount by remember { mutableStateOf(false) }
 
-    Box(modifier = Modifier.fillMaxSize().wiptvBackground()) {
+    Box(modifier = Modifier.fillMaxSize().wiptvSpotlight()) {
         Column(modifier = Modifier.fillMaxSize().padding(top = 20.dp)) {
             Box(modifier = Modifier.padding(horizontal = Edge)) { header() }
             PivotScrolling(pivot = 34.dp, alwaysAlign = true) {
