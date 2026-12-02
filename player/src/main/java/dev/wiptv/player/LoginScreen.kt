@@ -1,6 +1,6 @@
 package dev.wiptv.player
 
-import dev.wiptv.design.wiptvBackground
+import dev.wiptv.design.wiptvSpotlight
 import dev.wiptv.design.glass
 import dev.wiptv.design.Wordmark
 import dev.wiptv.design.WiptvType
@@ -115,7 +115,7 @@ fun LoginScreen(update: UpdateHandle, onSignedIn: (Login) -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .wiptvBackground()
+            .wiptvSpotlight()
             .padding(horizontal = 48.dp, vertical = 32.dp),
     ) {
         UpdatePill(update, modifier = Modifier.align(Alignment.TopEnd))
@@ -253,7 +253,7 @@ private fun EditDialog(field: Field, initial: String, onDone: (String) -> Unit, 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .wiptvBackground()
+                .wiptvSpotlight()
                 .padding(top = 40.dp, start = 48.dp, end = 48.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
