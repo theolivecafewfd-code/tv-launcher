@@ -95,10 +95,10 @@ private enum class TracksShown { ALL, AUDIO, SUBTITLES }
  * Full-screen playback of a film or an episode, starting from [start]'s position.
  * - OK or Play/Pause pauses and resumes.
  * - Left goes back 10 seconds, Right forward 30 (hold to keep skipping).
- * - Up goes to the buttons (Play/Pause, Skip intro, Sleep timer, then Audio and Subtitles):
- *   Left and Right move along them, OK uses one, Down goes back to the progress bar.
- * - Down (on the progress bar) opens Audio & subtitles, as before.
- * - Back stops, remembering the position for Continue watching.
+ * - Down goes to the buttons under the progress bar (Play/Pause, Skip intro, Sleep timer, then
+ *   Audio and Subtitles): Left and Right move along them, OK uses one, Up goes back to the bar.
+ * - Back hides the panel when it's showing; with it gone, Back stops, remembering the position
+ *   for Continue watching.
  * When it finishes, [onFinished] is told (for the next episode), unless the sleep timer is set
  * for the end of this one.
  */
@@ -131,6 +131,8 @@ fun VodPlayerScreen(
     var videoHeight by remember { mutableIntStateOf(0) }
     var overlayTick by remember { mutableIntStateOf(0) }
     var showOverlay by remember { mutableStateOf(true) }
+    // Back hid the panel (even while paused); the next key brings it back.
+    var panelHidden by remember { mutableStateOf(false) }
     // On the round buttons (Up) rather than the progress bar, and which one.
     var onButtons by remember { mutableStateOf(false) }
     // OK pressed on the player itself (not in a panel), waiting to be let go.
@@ -275,6 +277,7 @@ fun VodPlayerScreen(
 
     // The panel shows for a few seconds after any key, and stays while paused.
     LaunchedEffect(overlayTick) {
+        panelHidden = false
         showOverlay = true
         delay(5000)
         showOverlay = false
@@ -346,12 +349,17 @@ fun VodPlayerScreen(
         }
     }
 
-    // Back closes a panel, then hides Skip intro or the Play Next card (the episode plays on);
-    // then it closes the player.
+    // Back closes a panel, then hides the progress bar and buttons, then Skip intro or the Play
+    // Next card (the episode plays on); then it closes the player.
     Dialog(
         onDismissRequest = {
             when {
                 panelOpen -> closePanels()
+                !panelHidden && (showOverlay || !playing) && error == null -> {
+                    panelHidden = true
+                    showOverlay = false
+                    onButtons = false
+                }
                 showSkip -> introDone = true
                 showNext -> nextHidden = true
                 else -> close()
@@ -378,7 +386,7 @@ fun VodPlayerScreen(
                             okPressed = false
                             when {
                                 // On the round buttons: that button.
-                                (showOverlay || !playing) && onButtons -> use(button)
+                                !panelHidden && (showOverlay || !playing) && onButtons -> use(button)
                                 // Skip intro or Play Next showing: that.
                                 showSkip -> skipIntro()
                                 showNext -> ended()
@@ -396,7 +404,7 @@ fun VodPlayerScreen(
                         overlayTick++
                         return@onPreviewKeyEvent true
                     }
-                    val visible = showOverlay || !playing
+                    val visible = !panelHidden && (showOverlay || !playing)
                     val firstPress = event.nativeKeyEvent.repeatCount == 0
                     when (code) {
                         // OK: remembered here, acted on when it's let go (above).
@@ -424,20 +432,16 @@ fun VodPlayerScreen(
                         }
                         AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-10_000); true }
                         AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(30_000); true }
-                        // Up: to the round buttons.
-                        AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                        // Down: to the buttons under the progress bar (Audio and Subtitles are
+                        // there too).
+                        AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
                             onButtons = true
                             overlayTick++
                             true
                         }
-                        // Down: from the buttons back to the progress bar; from there, Audio &
-                        // subtitles, when the file has a choice.
-                        AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
-                            when {
-                                visible && onButtons -> onButtons = false
-                                hasTrackChoices(tracks) -> tracksShown = TracksShown.ALL
-                                else -> Unit
-                            }
+                        // Up: from the buttons back to the progress bar.
+                        AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                            onButtons = false
                             overlayTick++
                             true
                         }
@@ -478,7 +482,7 @@ fun VodPlayerScreen(
                 )
             }
 
-            val overlayVisible = showOverlay || !playing || error != null
+            val overlayVisible = (!panelHidden && (showOverlay || !playing)) || error != null
             AnimatedVisibility(
                 visible = overlayVisible,
                 enter = fadeIn(),
@@ -830,9 +834,9 @@ private fun PlayerPanel(
             } else {
                 KeyHints(
                     hints = if (highlighted == null) {
-                        listOf("OK pause", "◀ 10s", "30s ▶", "▲ buttons", "▼ audio & subtitles")
+                        listOf("OK pause", "◀ 10s", "30s ▶", "▼ buttons & subtitles", "Back hides")
                     } else {
-                        listOf("◀ ▶ choose", "OK select", "▼ back to the bar")
+                        listOf("◀ ▶ choose", "OK select", "▲ back to the bar", "Back hides")
                     },
                     modifier = Modifier.padding(top = 10.dp),
                 )
