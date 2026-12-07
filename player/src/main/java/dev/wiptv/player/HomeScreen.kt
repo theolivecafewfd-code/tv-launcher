@@ -65,7 +65,7 @@ private val FeatureHeight = 392.dp
  *
  * Under the card, Continue watching (films and episodes together), where the focused card always
  * slides to the start of the row. Down scrolls the page to it; Up goes back to the whole card.
- * Then today's Premier League ([SportsShelf]), when there's a match on, ending with All fixtures
+ * Then today's Premier League and Champions League ([SportsShelf]), when there's a match on, ending with All fixtures
  * (the Sports page).
  */
 @OptIn(ExperimentalFoundationApi::class)

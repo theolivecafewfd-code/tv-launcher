@@ -31,7 +31,52 @@ data class Side(
 /** How many days the Sports page shows: today and the next two. */
 const val SPORTS_DAYS = 3
 
-/** One Premier League match from ESPN. */
+/**
+ * A competition the Sports features follow: its name on the cards, ESPN's code for it, and the
+ * listings page with its UK TV channels.
+ */
+enum class Competition(
+    val label: String,
+    internal val espn: String,
+    internal val listingsPage: String,
+    /** Whether a listing's competition ("UEFA Champions League League Phase") is this one. */
+    internal val listed: (String) -> Boolean,
+) {
+    PREMIER_LEAGUE(
+        "Premier League",
+        "eng.1",
+        "https://www.live-footballontv.com/live-premier-league-football-on-tv.html",
+        { it.trim().equals("Premier League", ignoreCase = true) },
+    ),
+    CHAMPIONS_LEAGUE(
+        "Champions League",
+        "uefa.champions",
+        "https://www.live-footballontv.com/live-champions-league-football-on-tv.html",
+        { it.contains("Champions League", ignoreCase = true) },
+    ),
+}
+
+/**
+ * Runs [load] for every competition at once and puts the results together, so one that doesn't
+ * answer doesn't lose the others; fails only if none answer.
+ */
+private suspend fun <T> everyCompetition(load: suspend (Competition) -> List<T>): List<T> = coroutineScope {
+    val results = Competition.entries.map { c ->
+        async {
+            try {
+                Result.success(load(c))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }.awaitAll()
+    if (results.all { it.isFailure }) throw results.first().exceptionOrNull()!!
+    results.flatMap { it.getOrDefault(emptyList()) }
+}
+
+/** One Premier League or Champions League match from ESPN. */
 data class Match(
     val id: String,
     /** Kick-off, in milliseconds since 1970. */
@@ -42,6 +87,7 @@ data class Match(
     val clock: String,
     val home: Side,
     val away: Side,
+    val competition: Competition = Competition.PREMIER_LEAGUE,
 ) {
     /** The day it kicks off, on the TV's clock. */
     val day: LocalDate get() = Instant.ofEpochMilli(kickOff).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -57,13 +103,11 @@ const val NOT_ON_YET_MS = 60 * 60_000L
 class TvListing(val day: LocalDate, val time: String, val teams: String, val channels: List<String>)
 
 /**
- * Which UK channels show each Premier League game, from live-footballontv.com's listings page (a
- * public web page; nothing about the viewer is sent). Saturday 3pm games aren't on UK TV, so they
- * aren't listed. If the page changes or doesn't answer, there's just no listing.
+ * Which UK channels show each Premier League and Champions League game, from live-footballontv.com's
+ * listings pages (public web pages; nothing about the viewer is sent). Saturday 3pm games aren't
+ * on UK TV, so they aren't listed. If a page changes or doesn't answer, there's just no listing.
  */
 object TvListings {
-    private const val PAGE = "https://www.live-footballontv.com/live-premier-league-football-on-tv.html"
-
     /** The day anchors ("2026Nov28"), each game's time, teams and competition, and its channels, in page order. */
     private val TOKEN = Regex(
         "<a id=\"(\\d{4})([A-Z][a-z]{2})(\\d{2})\"|fixture__time\">([^<]*)<|fixture__teams\">([^<]*)<|" +
@@ -71,8 +115,11 @@ object TvListings {
     )
     private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
-    suspend fun premierLeague(): List<TvListing> = withContext(Dispatchers.IO) {
-        val connection = (URL(PAGE).openConnection() as HttpURLConnection).apply {
+    /** Every competition's listings together. */
+    suspend fun football(): List<TvListing> = everyCompetition { listings(it) }
+
+    suspend fun listings(competition: Competition): List<TvListing> = withContext(Dispatchers.IO) {
+        val connection = (URL(competition.listingsPage).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 15_000
             setRequestProperty("User-Agent", "WIPTVPlayer/${BuildConfig.VERSION_NAME}")
@@ -83,24 +130,24 @@ object TvListings {
         } finally {
             connection.disconnect()
         }
-        parse(html)
+        parse(html, competition)
     }
 
-    fun parse(html: String): List<TvListing> {
+    fun parse(html: String, competition: Competition = Competition.PREMIER_LEAGUE): List<TvListing> {
         val found = mutableListOf<TvListing>()
         var day: LocalDate? = null
         var time = ""
         var teams = ""
-        var competition = ""
+        var listedAs = ""
         var channels = mutableListOf<String>()
         fun finish() {
             val d = day
-            if (d != null && teams.isNotBlank() && competition.trim().equals("Premier League", ignoreCase = true) && channels.isNotEmpty()) {
+            if (d != null && teams.isNotBlank() && competition.listed(listedAs) && channels.isNotEmpty()) {
                 found += TvListing(d, time, teams, channels.distinct())
             }
             time = ""
             teams = ""
-            competition = ""
+            listedAs = ""
             channels = mutableListOf()
         }
         for (m in TOKEN.findAll(html)) {
@@ -116,7 +163,7 @@ object TvListings {
                     time = g[4].trim()
                 }
                 g[5].isNotEmpty() -> teams = unescape(g[5]).trim()
-                g[6].isNotEmpty() -> competition = unescape(g[6])
+                g[6].isNotEmpty() -> listedAs = unescape(g[6])
                 g[7].isNotEmpty() -> unescape(g[7]).trim().takeIf { it.isNotEmpty() }?.let { channels += it }
             }
         }
@@ -129,22 +176,27 @@ object TvListings {
 }
 
 /**
- * Premier League fixtures and live scores from ESPN's public scoreboard (no key, nothing about
+ * Premier League and Champions League fixtures and live scores from ESPN's public scoreboard (no key, nothing about
  * the viewer is sent). It isn't an official feed for apps, so if it stops answering the Sports
  * row just doesn't show.
  */
 object Espn {
-    private const val SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard"
+    private const val SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/soccer/%s/scoreboard"
 
-    /** The matches today and the next [days] - 1 days (Irish time), in kick-off order. */
-    suspend fun premierLeague(days: Int = SPORTS_DAYS): List<Match> = withContext(Dispatchers.IO) {
+    /** Every competition's matches today and the next [days] - 1 days, in kick-off order. */
+    suspend fun football(days: Int = SPORTS_DAYS): List<Match> =
+        everyCompetition { matches(it, days) }.sortedBy { it.kickOff }
+
+    /** [competition]'s matches today and the next [days] - 1 days (Irish time), in kick-off order. */
+    suspend fun matches(competition: Competition, days: Int = SPORTS_DAYS): List<Match> = withContext(Dispatchers.IO) {
+        val scoreboard = SCOREBOARD.format(competition.espn)
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val last = today.plusDays((days - 1).toLong())
         // One request a day (ESPN's scoreboard doesn't take a range), then trimmed to local days.
         val events = (0 until days).flatMap { offset ->
             val date = today.plusDays(offset.toLong()).format(DateTimeFormatter.BASIC_ISO_DATE)
-            val list = JSONObject(get("$SCOREBOARD?dates=$date")).optJSONArray("events")
+            val list = JSONObject(get("$scoreboard?dates=$date")).optJSONArray("events")
             if (list == null) emptyList() else (0 until list.length()).mapNotNull { list.optJSONObject(it) }
         }.distinctBy { it.optString("id") }
         events.mapIndexedNotNull { i, event ->
@@ -161,13 +213,14 @@ object Espn {
             val away = list.firstOrNull { it.optString("homeAway") == "away" } ?: list.getOrNull(1) ?: return@mapIndexedNotNull null
             val started = state == "in" || state == "post"
             Match(
-                id = event.optString("id").ifBlank { "$i" },
+                id = event.optString("id").ifBlank { "${competition.espn}-$i" },
                 kickOff = kickOff,
                 live = state == "in",
                 finished = state == "post" || type?.optBoolean("completed") == true,
                 clock = type?.optString("shortDetail").orEmpty().ifBlank { status?.optString("displayClock").orEmpty() },
                 home = side(home, started),
                 away = side(away, started),
+                competition = competition,
             )
         }.sortedBy { it.kickOff }
     }
@@ -440,11 +493,11 @@ object SportsChannels {
         "sport" in n || "football" in n || "event" in n || isLeagueGroup(n) || WORDS.containsMatchIn(n)
     }
 
-    /** A group for the Premier League itself ("EPL", "Premier League", "PL Hub"). */
+    /** A group for the Premier League or Champions League itself ("EPL", "Premier League", "PL Hub", "UCL"). */
     fun isLeagueGroup(name: String) = name.lowercase().let { n ->
-        "premier league" in n || LEAGUE.containsMatchIn(n)
+        "premier league" in n || "champions league" in n || LEAGUE.containsMatchIn(n)
     }
-    private val LEAGUE = Regex("(^|[^a-z])(epl|pl)([^a-z]|$)")
+    private val LEAGUE = Regex("(^|[^a-z])(epl|pl|ucl)([^a-z]|$)")
 
     /** A group's score: Premier League groups, then sports groups, Irish and UK ones before others; 0 to skip it. */
     fun groupScore(name: String): Int {
@@ -619,7 +672,7 @@ object SportsMatcher {
             listOf(side.name, side.shortName).flatMap { CLUB_TV[normalise(it).trim()].orEmpty() }
         }.distinct()
 
-    private val FOOTBALL = listOf(" premier league ", " football ", " soccer ", " epl ")
+    private val FOOTBALL = listOf(" premier league ", " champions league ", " football ", " soccer ", " epl ", " ucl ")
 
     private val NOT_LIVE = listOf(" highlights ", " replay ", " reaction ", " classic ", " review ", " rewind ")
 
@@ -643,7 +696,11 @@ object SportsMatcher {
     private fun aliases(side: Side): List<String> {
         val names = listOf(side.name, side.shortName).map { normalise(it).trim() }.filter { it.isNotEmpty() }
         val extra = names.flatMap { EXTRA[it].orEmpty() }
-        val trimmed = names.map { it.removePrefix("afc ").removeSuffix(" fc").removeSuffix(" afc") }
+        // "AFC Bournemouth", "AS Roma", "FC Porto", "Sabah FK" as the listings and guides write them.
+        val trimmed = names.map {
+            it.removePrefix("afc ").removePrefix("as ").removePrefix("fc ")
+                .removeSuffix(" fc").removeSuffix(" afc").removeSuffix(" fk")
+        }
         val firstWords = names.mapNotNull { it.substringBefore(' ').takeIf { w -> w.length >= 4 && w !in SHARED_FIRST_WORDS } }
         return (names + extra + trimmed + firstWords).distinct().map { " $it " }
     }

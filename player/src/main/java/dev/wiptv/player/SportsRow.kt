@@ -78,7 +78,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** The Premier League for Home's row and the Sports page, and the channels for each match. */
+/** The Premier League and Champions League for Home's row and the Sports page, and the channels for each match. */
 class SportsRowState(
     /** Today's matches still to finish, live ones first (Home's row); null until ESPN first answers. */
     val matches: List<Match>?,
@@ -113,7 +113,7 @@ class SportsRowState(
 }
 
 /**
- * The Premier League today and the next two days from ESPN, refreshed every minute while a match
+ * The Premier League and Champions League today and the next two days from ESPN, refreshed every minute while a match
  * is live (every five otherwise) while Home or Sports is open; the UK TV listings, every hour; and
  * your provider's sports channels' guides, read once there's a match today and every half hour.
  */
@@ -132,7 +132,7 @@ fun rememberSports(login: Login): SportsRowState {
         while (true) {
             if (SportsCache.listings == null || System.currentTimeMillis() - SportsCache.listingsAt > SportsCache.LISTINGS_KEEP_MS) {
                 try {
-                    val found = TvListings.premierLeague()
+                    val found = TvListings.football()
                     SportsCache.listings = found
                     SportsCache.listingsAt = System.currentTimeMillis()
                     listingsFailed = false
@@ -154,7 +154,7 @@ fun rememberSports(login: Login): SportsRowState {
             var answered = true
             if (!fresh) {
                 try {
-                    val found = Espn.premierLeague()
+                    val found = Espn.football()
                     SportsCache.matches = found
                     SportsCache.matchesAt = System.currentTimeMillis()
                     matches = found
@@ -266,7 +266,7 @@ private val FaintBadgeSize = 150.dp
 private val CardShape = RoundedCornerShape(14.dp)
 
 /**
- * The Sports row: "Premier League", then a card per match today, live ones first, in the Sports
+ * The Sports row: "Premier League" or "Champions League" (or "Football" when both are on), then a card per match today, live ones first, in the Sports
  * page's bigger style (two fill the screen). A card shows LIVE and the minute (or TODAY and the
  * kick-off time), and both teams with their badges, records and the score. OK watches the channel you chose for that match, or opens the list
  * of channels to choose from; Menu (≡) opens the list to change it. All fixtures comes last.
@@ -283,7 +283,7 @@ fun SportsShelf(
     val rowStart = rememberRowStart()
     val matches = state.matches.orEmpty()
     SectionRow(
-        title = "Premier League",
+        title = matches.map { it.competition }.distinct().singleOrNull()?.label ?: "Football",
         edge = edge,
         contentStart = edge,
         spacing = 14.dp,
@@ -325,7 +325,7 @@ private fun SeeAllCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
 
 /**
  * A match, in the scoreboard style: LIVE (or FULL TIME, or [label]) at the top left with
- * "Premier League" in the middle; the home team's name and badge, the score with the minute
+ * the competition ("Premier League", "Champions League") in the middle; the home team's name and badge, the score with the minute
  * under it (or the kick-off time), then the away team's badge and name; each team's badge large
  * and faint behind its half; and the channel along the bottom. OK watches the channel you chose
  * for it, or [onChoose]s one; Menu (≡) always opens the choice, to change it.
@@ -375,7 +375,7 @@ internal fun MatchCard(
                     label != null -> Badge(text = label, fill = WiptvColors.elevated, colour = WiptvColors.secondary, large = large)
                 }
                 Text(
-                    text = "Premier League",
+                    text = match.competition.label,
                     modifier = Modifier.align(Alignment.Center),
                     style = WiptvType.hint.copy(fontSize = if (large) 13.sp else 12.sp, fontWeight = FontWeight.Medium, color = WiptvColors.secondary),
                 )

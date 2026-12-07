@@ -91,7 +91,7 @@ private const val INFO_MS = 4_000L
 
 /**
  * Sports: a mini player at the top left and the focused match's details beside it, over a
- * photo of a floodlit pitch; below, the Premier League today and the next two days, each day's
+ * photo of a floodlit pitch; below, the Premier League and Champions League today and the next two days, each day's
  * scoreboard cards two to a row (no scrolling sideways; Down goes on to the next row or day). Beside the mini player, the score centre lists the games (today's with
  * their scores, else the coming fixtures). OK on a match, a card or a score centre row, plays the
  * channel you chose for it in the mini player, or opens the list of channels that might be
@@ -515,7 +515,8 @@ private fun dayTitle(day: LocalDate, today: LocalDate): String {
  * "LIVE 35'  Home [badge] 1 : 0 [badge] Away", or, on a day without games, the coming fixtures
  * with their day and kick-off. It scrolls when there are more than fit. OK on a game does what OK
  * on its card does; Menu (≡) opens its channel list. The focused card's game is lit (and scrolled
- * to), and the one playing is marked ▶.
+ * to), and the one playing is marked ▶. When both the Premier League and the Champions League
+ * are on, each has its own small heading, with its games under it.
  */
 @Composable
 internal fun ScoreCentre(
@@ -531,11 +532,18 @@ internal fun ScoreCentre(
     val todays = matches.orEmpty().filter { it.day == today }.sortedBy { it.kickOff }
     val fixtures = todays.isEmpty()
     val board = if (fixtures) matches.orEmpty().filter { !it.finished }.sortedBy { it.kickOff } else todays
+    // The games, each competition's under its heading when there's more than one.
+    val lines: List<Any> = remember(board) {
+        val competitions = board.map { it.competition }.distinct()
+        if (competitions.size < 2) board
+        else competitions.sortedBy { it.ordinal }.flatMap { c -> listOf<Any>(c) + board.filter { it.competition == c } }
+    }
+    val firstGame = lines.indexOfFirst { it is Match }
     val list = rememberLazyListState()
     // Follows the focused card, unless you're moving through the score centre itself.
     var inside by remember { mutableStateOf(false) }
-    LaunchedEffect(litId, board.size) {
-        val index = board.indexOfFirst { it.id == litId }
+    LaunchedEffect(litId, lines.size) {
+        val index = lines.indexOfFirst { it is Match && it.id == litId }
         if (index >= 0 && !inside && list.layoutInfo.totalItemsCount > index) list.animateScrollToItem(maxOf(0, index - 1))
     }
     Column(
@@ -566,14 +574,23 @@ internal fun ScoreCentre(
                     modifier = Modifier.fillMaxSize().onFocusChanged { inside = it.hasFocus },
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
-                    itemsIndexed(board, key = { _, m -> m.id }) { index, match ->
+                    itemsIndexed(lines, key = { _, line -> if (line is Match) line.id else "heading-$line" }) { index, line ->
+                        if (line is Competition) {
+                            Text(
+                                text = line.label.uppercase(),
+                                modifier = Modifier.padding(start = 8.dp, top = if (index == 0) 0.dp else 6.dp, bottom = 2.dp),
+                                style = WiptvType.hint.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = WiptvColors.secondary),
+                            )
+                            return@itemsIndexed
+                        }
+                        val match = line as Match
                         ScoreLine(
                             match = match,
                             fixtures = fixtures,
                             lit = match.id == litId,
                             playing = match.id == playingId,
                             onClick = { onOpen(match) },
-                            modifier = (if (index == 0 && first != null) Modifier.focusRequester(first) else Modifier).onPreviewKeyEvent { event ->
+                            modifier = (if (index == firstGame && first != null) Modifier.focusRequester(first) else Modifier).onPreviewKeyEvent { event ->
                                 if (event.nativeKeyEvent.keyCode != AndroidKeyEvent.KEYCODE_MENU) return@onPreviewKeyEvent false
                                 if (event.type == KeyEventType.KeyUp) onChoose(match)
                                 true
