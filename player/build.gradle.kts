@@ -80,4 +80,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-ui:$media3")
+    // Sound the device can't decode itself (Dolby AC3/E-AC3, DTS on projectors and boxes without
+    // the licence), decoded in the app instead: Jellyfin's build of Media3's FFmpeg audio decoder.
+    // Only used when the device has no decoder of its own, so the Fire Stick is unchanged.
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 }
