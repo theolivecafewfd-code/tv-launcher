@@ -13,7 +13,7 @@ Guidance for Claude working in this repo. Read [docs/HANDOVER.md](docs/HANDOVER.
 | `design/` | `dev.wiptv.design` | Shared look (version 0.3: near-black greys, lime accent, white focus): `WiptvTopMenu`, `WiptvColors`, `WiptvType`, `WiptvShapes`, `Modifier.glass(shape, Glass.*)`, `focusOutline`, `SectionCapsule`, `WiptvButton`, `GlassPill`, `PivotScrolling` / `RowScrolling` |
 | `update/` | `dev.wiptv.update` | Shared updater: the pill in either app checks both releases and installs whichever app is out of date |
 
-**Stack:** Kotlin 2.0.21, AGP 8.7.3, Compose BOM 2024.12.01, `androidx.tv:tv-material` 1.0.0, Coil 2.7.0, Media3 1.5.1. minSdk 28, target and compile SDK 35. No Google Play services (Fire OS has none). Don't add dependencies without asking.
+**Stack:** Kotlin 2.0.21, AGP 8.7.3, Compose BOM 2024.12.01, `androidx.tv:tv-material` 1.0.0, Coil 2.7.0, Media3 1.5.1 (plus Jellyfin's FFmpeg audio decoder in the player, for Dolby and DTS on devices without them). minSdk 28, target and compile SDK 35. No Google Play services (Fire OS has none). Don't add dependencies without asking.
 
 ## How Wayne works (follow this)
 

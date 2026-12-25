@@ -24,6 +24,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -199,7 +200,11 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-/** An ExoPlayer set up for IPTV providers: follows http/https redirects, sensible timeouts. */
+/**
+ * An ExoPlayer set up for IPTV providers: follows http/https redirects, sensible timeouts. Sound
+ * the device has no decoder for (Dolby AC3/E-AC3, DTS on many projectors) is decoded in the app
+ * by FFmpeg; the device's own decoders still come first, so the Fire Stick plays as before.
+ */
 @OptIn(UnstableApi::class)
 fun newExoPlayer(context: Context): ExoPlayer {
     val http = DefaultHttpDataSource.Factory()
@@ -207,7 +212,9 @@ fun newExoPlayer(context: Context): ExoPlayer {
         .setAllowCrossProtocolRedirects(true)
         .setConnectTimeoutMs(15_000)
         .setReadTimeoutMs(30_000)
-    return ExoPlayer.Builder(context)
+    val renderers = DefaultRenderersFactory(context)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+    return ExoPlayer.Builder(context, renderers)
         .setMediaSourceFactory(DefaultMediaSourceFactory(http))
         .build()
         .apply { playWhenReady = true }
