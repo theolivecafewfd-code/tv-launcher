@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -125,6 +126,7 @@ private val KeyboardWidth = KeyWidth * KEY_COLUMNS + KeyGap * (KEY_COLUMNS - 1)
  * plays it full screen. Right from the keyboard goes to the results; Left from a row's first card
  * goes back to the key you were on.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SearchScreen(
     login: Login,
