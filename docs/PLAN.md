@@ -20,7 +20,7 @@ Nov 24, 2026 · Wayne
 | Player: film and episode playback | Done | New panel with quality badge, round buttons and progress, and a sleep timer (#102); Audio & subtitles, Skip intro (#94); Play Next (#89); next episode on resume (#90) |
 | Player: Live TV full screen | Done | Up/Down zap, channel and group lists, info bar, favourites on Menu (≡) |
 | Player: sign-in and account | Done | Xtream Codes login stored encrypted on the TV; account expiry and screen limit; now the Settings page |
-| Player: Search | Next (Wayne picks) | The player lost the launcher's search when the links went |
+| Player: Search | Built (#142) | On-screen keyboard; films, TV shows and live channels as you type |
 | Player: full Favourites page | Next (Wayne picks) | Favourites opens Live TV on the Favourites group for now |
 | Player: Live TV sleep timer | Next (Wayne picks) | Films and episodes have one |
 | Launcher home: TV Shows \| Movies | Done | Hero at the top; Continue watching, Your channels, My List, Recommended (#87), a More pill; plain cards that grow slightly on focus (#114) |
@@ -148,7 +148,7 @@ Every merge publishes a new build of both apps. Each app checks GitHub when it o
 
 Remaining work. Progress for every area is in the Status table at the top. Wayne picks the order.
 
-1. **Player: Search.**
+1. ~~**Player: Search.**~~ Built (#142).
 2. **Player: a full Favourites page.**
 3. **Player: a sleep timer for Live TV.**
 4. **Make the launcher the Fire Stick's Home screen** with Home on Fire, granted over ADB from the Chromebook (on hold).

@@ -492,6 +492,49 @@ object Xtream {
         val action = if (kind == VodKind.MOVIE) "get_vod_streams" else "get_series"
         val idKey = if (kind == VodKind.MOVIE) "stream_id" else "series_id"
         val posterKey = if (kind == VodKind.MOVIE) "stream_icon" else "cover"
+        forEachObject(login, action) { fields ->
+            val id = fields[idKey]?.trim()?.toLongOrNull() ?: return@forEachObject
+            val title = fields["name"]?.trim().orEmpty()
+            if (title.isEmpty()) return@forEachObject
+            each(
+                IndexedTitle(
+                    kind = kind,
+                    id = id,
+                    name = title,
+                    year = yearOf(fields["releaseDate"] ?: fields["release_date"] ?: fields["year"]),
+                    tmdb = (fields["tmdb"] ?: fields["tmdb_id"])?.trim()?.toLongOrNull()?.takeIf { it > 0 },
+                    poster = imageUrl(fields[posterKey]),
+                    extension = fields["container_extension"]?.trim()?.ifBlank { null },
+                    categoryId = fields["category_id"]?.trim().orEmpty(),
+                ),
+            )
+        }
+    }
+
+    /** Every live channel the provider has, one at a time in its order, for Search. Blocking, like [forEachVod]. */
+    fun forEachChannel(login: Login, each: (Channel) -> Unit) {
+        var position = 0
+        forEachObject(login, "get_live_streams") { fields ->
+            position++
+            val id = fields["stream_id"]?.trim()?.toLongOrNull() ?: return@forEachObject
+            val name = fields["name"]?.trim().orEmpty()
+            if (name.isEmpty()) return@forEachObject
+            each(
+                Channel(
+                    id = id,
+                    number = fields["num"]?.trim()?.toIntOrNull() ?: position,
+                    name = name,
+                    logo = imageUrl(fields["stream_icon"]),
+                    groupId = fields["category_id"]?.trim().orEmpty(),
+                    guideId = fields["epg_channel_id"]?.trim()?.takeIf { it.isNotEmpty() && it != "null" },
+                    catchUp = fields["tv_archive"]?.trim() == "1",
+                ),
+            )
+        }
+    }
+
+    /** Reads one of the provider's long lists as it downloads: each entry's text and number fields. */
+    private fun forEachObject(login: Login, action: String, each: (Map<String, String>) -> Unit) {
         // The whole catalogue can take a provider well over 30 seconds to start sending.
         fetch("${api(login)}&action=$action", readTimeoutMs = 120_000) { input ->
             val reader = JsonReader(InputStreamReader(input, Charsets.UTF_8))
@@ -524,21 +567,7 @@ object Xtream {
                     }
                 }
                 reader.endObject()
-                val id = fields[idKey]?.trim()?.toLongOrNull() ?: continue
-                val title = fields["name"]?.trim().orEmpty()
-                if (title.isEmpty()) continue
-                each(
-                    IndexedTitle(
-                        kind = kind,
-                        id = id,
-                        name = title,
-                        year = yearOf(fields["releaseDate"] ?: fields["release_date"] ?: fields["year"]),
-                        tmdb = (fields["tmdb"] ?: fields["tmdb_id"])?.trim()?.toLongOrNull()?.takeIf { it > 0 },
-                        poster = imageUrl(fields[posterKey]),
-                        extension = fields["container_extension"]?.trim()?.ifBlank { null },
-                        categoryId = fields["category_id"]?.trim().orEmpty(),
-                    ),
-                )
+                each(fields)
             }
         }
     }

@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
@@ -137,6 +139,8 @@ fun SectionRow(
     /** Space between the cards themselves; frames with a focus gap take it off both sides. */
     spacing: Dp = gap - ArtFocusGap * 2,
     pinToStart: Boolean = false,
+    /** How far along the row is, for a page that keeps its place while you're away (Search). */
+    state: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     var active by remember { mutableStateOf(false) }
@@ -145,6 +149,7 @@ fun SectionRow(
             Box(Modifier.padding(start = edge, end = edge, bottom = 2.dp)) { SectionHeading(title, active) }
             RowScrolling(start = if (pinToStart) contentStart else edge, end = 72.dp, pinToStart = pinToStart) {
                 LazyRow(
+                    state = state,
                     modifier = rowModifier,
                     contentPadding = PaddingValues(start = contentStart, end = edge, top = 6.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(spacing),

@@ -424,36 +424,45 @@ private fun ChannelShelf(channels: List<Channel>, onWatch: (Channel) -> Unit) {
     val rowStart = rememberRowStart()
     SectionRow(title = "Favourite channels", edge = Edge, rowModifier = rowStart.rowModifier(channels.firstOrNull()?.id)) {
         items(channels, key = { it.id }) { channel ->
-            val label = remember(channel.name) { ChannelLabels.of(channel.name) }
-            Column(modifier = Modifier.width(192.dp + ArtFocusGap * 2)) {
-                ArtFrame(
-                    width = 192.dp,
-                    height = 108.dp,
-                    onFocusChange = {},
-                    onClick = { onWatch(channel) },
-                    modifier = rowStart.card(channel.id),
-                ) {
-                    Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.07f)))
-                    if (channel.logo != null) {
-                        AsyncImage(
-                            model = channel.logo,
-                            contentDescription = label.name,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
-                        )
-                    } else {
-                        Text(text = label.name, modifier = Modifier.align(Alignment.Center).padding(10.dp), style = WiptvType.metadata)
-                    }
-                    SectionDim()
-                }
-                Text(
-                    text = label.name,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = ArtFocusGap, end = ArtFocusGap, top = 6.dp),
-                    style = WiptvType.caption.copy(color = sectionCaption()),
-                )
-            }
+            ChannelCard(channel, onClick = { onWatch(channel) }, modifier = rowStart.card(channel.id))
         }
+    }
+}
+
+/**
+ * A channel in a row (My Page, Search): its logo on a soft panel, the name underneath, with its
+ * picture quality after it when [showQuality] (Search, where HD and FHD copies sit side by side).
+ */
+@Composable
+internal fun ChannelCard(channel: Channel, onClick: () -> Unit, modifier: Modifier = Modifier, showQuality: Boolean = false) {
+    val label = remember(channel.name) { ChannelLabels.of(channel.name) }
+    Column(modifier = Modifier.width(192.dp + ArtFocusGap * 2)) {
+        ArtFrame(
+            width = 192.dp,
+            height = 108.dp,
+            onFocusChange = {},
+            onClick = onClick,
+            modifier = modifier,
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.07f)))
+            if (channel.logo != null) {
+                AsyncImage(
+                    model = channel.logo,
+                    contentDescription = label.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
+                )
+            } else {
+                Text(text = label.name, modifier = Modifier.align(Alignment.Center).padding(10.dp), style = WiptvType.metadata)
+            }
+            SectionDim()
+        }
+        Text(
+            text = if (showQuality && label.quality != null) "${label.name} · ${label.quality}" else label.name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = ArtFocusGap, end = ArtFocusGap, top = 6.dp),
+            style = WiptvType.caption.copy(color = sectionCaption()),
+        )
     }
 }
