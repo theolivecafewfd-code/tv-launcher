@@ -29,7 +29,8 @@ data class IndexedTitle(
  * The provider's films and series, kept on the TV in a small database and refreshed about once
  * a day, so the launcher can ask "do you have this title?" and search them without the player
  * downloading anything at that moment (see [CatalogProvider]). Names are stored with a matching
- * form ([normalise]) that drops language tags, years and quality labels.
+ * form ([normalise]) that drops language tags, years and quality labels. The live channels are
+ * kept the same way, so the player's Search finds all three as you type.
  */
 object CatalogIndex {
     private const val TAG = "CatalogIndex"
@@ -49,13 +50,31 @@ object CatalogIndex {
     fun isStale(context: Context): Boolean =
         System.currentTimeMillis() - context.getSharedPreferences("catalog-index", Context.MODE_PRIVATE).getLong("refreshed", 0) >= STALE_MS
 
-    /** Starts a refresh in the background when the list is missing or a day old. */
+    /** Starts a refresh in the background when the list (or the channels') is missing or a day old. */
     fun refreshIfStale(context: Context, login: Login) {
         if (refreshing) return
         val prefs = context.getSharedPreferences("catalog-index", Context.MODE_PRIVATE)
-        if (!isStale(context)) return
+        val titlesStale = isStale(context)
+        val channelsStale = System.currentTimeMillis() - prefs.getLong("channels_refreshed", 0) >= STALE_MS
+        if (!titlesStale && !channelsStale) return
         refreshing = true
         scope.launch {
+            // The channels first: a much shorter list. If it fails, the films and series still load.
+            if (channelsStale) {
+                try {
+                    refreshChannels(context, login)
+                    prefs.edit().putLong("channels_refreshed", System.currentTimeMillis()).apply()
+                } catch (e: CancellationException) {
+                    refreshing = false
+                    throw e
+                } catch (e: Throwable) {
+                    Log.w(TAG, "Channels refresh failed", e)
+                }
+            }
+            if (!titlesStale) {
+                refreshing = false
+                return@launch
+            }
             try {
                 for (kind in VodKind.entries) refresh(context, login, kind)
                 prefs.edit().putLong("refreshed", System.currentTimeMillis()).remove("error").apply()
@@ -126,6 +145,40 @@ object CatalogIndex {
         }
     }
 
+    /** Replaces the channels, keeping the old ones if the download fails or comes back empty. */
+    private fun refreshChannels(context: Context, login: Login) {
+        val db = db(context)
+        val before = db.rawQuery("SELECT COUNT(*) FROM channels", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        var added = 0
+        db.beginTransaction()
+        try {
+            db.delete("channels", null, null)
+            val insert = db.compileStatement(
+                "INSERT OR REPLACE INTO channels (id, pos, num, name, norm, logo, category, guide, catchup) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            Xtream.forEachChannel(login) { channel ->
+                // "##### UK SPORTS #####": a heading in the provider's list, not a channel.
+                if (channel.name.startsWith("##")) return@forEachChannel
+                insert.clearBindings()
+                insert.bindLong(1, channel.id)
+                insert.bindLong(2, added.toLong())
+                insert.bindLong(3, channel.number.toLong())
+                insert.bindString(4, channel.name)
+                insert.bindString(5, plain(channel.name))
+                channel.logo?.let { insert.bindString(6, it) }
+                insert.bindString(7, channel.groupId)
+                channel.guideId?.let { insert.bindString(8, it) }
+                insert.bindLong(9, if (channel.catchUp) 1 else 0)
+                insert.executeInsert()
+                added++
+            }
+            if (added == 0 && before > 0) throw XtreamException("The provider sent no channels")
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     /**
      * The provider's entry for a title the launcher shows: by TMDB id when the provider gives
      * one, otherwise by matching name and a year no more than one apart. With no year on either
@@ -150,21 +203,97 @@ object CatalogIndex {
         return if (undated.size == 1 && candidates.size == 1) undated.first() else null
     }
 
-    /** Films and series whose name contains [query], names starting with it first. */
-    fun search(context: Context, query: String, limit: Int = 24): List<IndexedTitle> {
+    /**
+     * Films and series (or just one [kind]) whose name has every word of [query], in any order:
+     * names starting with it first, then names with it further in. Spaces and dashes don't matter
+     * ("spiderman" finds Spider-Man), and a year narrows it ("dune 2021"). Titles only in the
+     * categories you've [hidden] come last.
+     */
+    fun search(
+        context: Context,
+        query: String,
+        limit: Int = 24,
+        kind: VodKind? = null,
+        hidden: Set<String> = emptySet(),
+    ): List<IndexedTitle> {
+        // Only letters, digits and spaces are left, so nothing in it means anything to LIKE.
         val norm = normalise(query)
         if (norm.length < 2) return emptyList()
-        val like = norm.replace("%", "").replace("_", "")
+        val args = mutableListOf<String>()
+        val words = norm.split(' ').joinToString(" AND ") { word ->
+            args += "%$word%"
+            if (word.matches(YEAR)) {
+                args += word
+                "(norm LIKE ? OR year = ?)"
+            } else "norm LIKE ?"
+        }
+        val joined = joinedMatch(norm, args)
+        val only = if (kind == null) "" else {
+            args += kind.name
+            " AND kind = ?"
+        }
         val found = db(context).rawQuery(
-            "SELECT ${COLUMNS.joinToString()} FROM titles WHERE norm LIKE ? " +
-                "ORDER BY (norm LIKE ?) DESC, length(norm), name LIMIT ?",
-            arrayOf("%$like%", "$like%", (limit * 3).toString()),
+            "SELECT ${COLUMNS.joinToString()} FROM titles WHERE ($words$joined)$only " +
+                "ORDER BY ${hiddenLast(hidden)}(norm LIKE ?) DESC, ((' ' || norm) LIKE ?) DESC, length(norm), name LIMIT ?",
+            (args + listOf("$norm%", "% $norm%", (limit * 3).toString())).toTypedArray(),
         ).use { c -> generateSequence { if (c.moveToNext()) read(c) else null }.toList() }
         // Providers often list the same title several times (HD, 4K, other categories).
         return found.distinctBy { Triple(it.kind, normalise(it.name), it.year) }.take(limit)
     }
 
-    /** A random film or series with a poster, for the header's Surprise me; null if the list is empty. */
+    /**
+     * Live channels whose name has every word of [query], in any order: names with it at the start
+     * of a word first, then in the provider's own order (so Sky Sports 1, 2, 3 stay together).
+     * Channels in groups you've [hidden] come last.
+     */
+    fun searchChannels(context: Context, query: String, limit: Int = 30, hidden: Set<String> = emptySet()): List<Channel> {
+        val norm = plain(query)
+        if (norm.length < 2) return emptyList()
+        val args = mutableListOf<String>()
+        val words = norm.split(' ').joinToString(" AND ") { word ->
+            args += "%$word%"
+            "norm LIKE ?"
+        }
+        val joined = joinedMatch(norm, args)
+        return db(context).rawQuery(
+            "SELECT id, num, name, logo, category, guide, catchup FROM channels WHERE $words$joined " +
+                "ORDER BY ${hiddenLast(hidden)}((' ' || norm) LIKE ?) DESC, pos LIMIT ?",
+            (args + listOf("% $norm%", limit.toString())).toTypedArray(),
+        ).use { c ->
+            generateSequence {
+                if (!c.moveToNext()) null else Channel(
+                    id = c.getLong(0),
+                    number = c.getInt(1),
+                    name = c.getString(2),
+                    logo = c.getString(3),
+                    groupId = c.getString(4).orEmpty(),
+                    guideId = c.getString(5),
+                    catchUp = c.getInt(6) == 1,
+                )
+            }.toList()
+        }
+    }
+
+    /**
+     * The part of a search that ignores spaces, with its value added to [args]. Short words only
+     * count at the start of a name: "star" would otherwise find "Mist arrives".
+     */
+    private fun joinedMatch(norm: String, args: MutableList<String>): String {
+        val joined = norm.replace(" ", "")
+        if (joined.length < 4) return ""
+        args += if (joined.length >= 7) "%$joined%" else "$joined%"
+        return " OR replace(norm, ' ', '') LIKE ?"
+    }
+
+    /** Sorts titles or channels in [hidden] categories after the rest (written in, as there can be hundreds). */
+    private fun hiddenLast(hidden: Set<String>): String {
+        val ids = hidden.filter { it.matches(SAFE_ID) }
+        return if (ids.isEmpty()) "" else "(category IN (${ids.joinToString { "'$it'" }})), "
+    }
+
+    private val SAFE_ID = Regex("[A-Za-z0-9_-]+")
+    private val YEAR = Regex("(19|20)\\d{2}")
+
     /**
      * The provider's newest films or series (Library's "New on your provider"): the highest ids,
      * which providers hand out in the order titles are added, with posters, one copy per name.
@@ -175,6 +304,7 @@ object CatalogIndex {
             .distinctBy { normalise(it.name) }
             .take(limit)
 
+    /** A random film or series with a poster, for the header's Surprise me; null if the list is empty. */
     fun random(context: Context): IndexedTitle? =
         db(context).rawQuery("SELECT ${COLUMNS.joinToString()} FROM titles WHERE poster IS NOT NULL ORDER BY RANDOM() LIMIT 1", null)
             .use { c -> if (c.moveToFirst()) read(c) else null }
@@ -213,10 +343,16 @@ object CatalogIndex {
         s = s.replace(Regex("""^\s*[A-Z]{2,3}\s*[-:|]\s+"""), "")
         s = s.lowercase(Locale.ROOT)
         s = s.replace(Regex("""\b(4k|uhd|fhd|hd|sd|multi[- ]?sub|multi[- ]?audio)\b"""), " ")
-        s = s.replace("&", " and ")
-        s = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("""\p{M}+"""), "")
-        s = s.replace(Regex("""[^a-z0-9]+"""), " ").trim()
-        return s.removePrefix("the ")
+        return plain(s).removePrefix("the ")
+    }
+
+    /** Lower case, "&" as "and", accents removed, and one space for anything else between words. */
+    private fun plain(text: String): String {
+        val s = text.lowercase(Locale.ROOT).replace("&", " and ")
+        return Normalizer.normalize(s, Normalizer.Form.NFD)
+            .replace(Regex("""\p{M}+"""), "")
+            .replace(Regex("""[^a-z0-9]+"""), " ")
+            .trim()
     }
 
     /** A year at the end of a name, as in "Predator (1987)" or "Predator - 1987". */
@@ -236,7 +372,7 @@ object CatalogIndex {
         categoryId = c.getString(7) ?: "",
     )
 
-    private class Helper(context: Context) : SQLiteOpenHelper(context, "catalogue.db", null, 1) {
+    private class Helper(context: Context) : SQLiteOpenHelper(context, "catalogue.db", null, 2) {
         init {
             // Lets the launcher's lookups read while a refresh is writing.
             setWriteAheadLoggingEnabled(true)
@@ -249,11 +385,17 @@ object CatalogIndex {
             )
             db.execSQL("CREATE INDEX titles_norm ON titles (norm)")
             db.execSQL("CREATE INDEX titles_tmdb ON titles (kind, tmdb)")
+            createChannels(db)
         }
 
+        private fun createChannels(db: SQLiteDatabase) = db.execSQL(
+            "CREATE TABLE channels (id INTEGER PRIMARY KEY, pos INTEGER NOT NULL, num INTEGER NOT NULL, name TEXT NOT NULL, " +
+                "norm TEXT NOT NULL, logo TEXT, category TEXT, guide TEXT, catchup INTEGER NOT NULL)",
+        )
+
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            db.execSQL("DROP TABLE IF EXISTS titles")
-            onCreate(db)
+            // Version 2 added the channels; the films and series already listed stay.
+            createChannels(db)
         }
     }
 }

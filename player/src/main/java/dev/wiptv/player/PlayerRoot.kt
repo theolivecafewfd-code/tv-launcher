@@ -1,6 +1,5 @@
 package dev.wiptv.player
 
-import android.widget.Toast
 import dev.wiptv.update.UpdateState
 import dev.wiptv.update.Updater
 import dev.wiptv.update.label
@@ -63,11 +62,12 @@ internal object Palette {
 }
 
 /**
- * The player's parts, in the top menu's order (after search). Live TV holds the guide and
+ * The player's parts, in the top menu's order (Search shows as its icon). Live TV holds the guide and
  * Favourites; My Page (LIBRARY, so other apps' "section" extras still work) holds Continue
  * watching, My List and Settings.
  */
 enum class Section(val label: String) {
+    SEARCH("Search"),
     HOME("Home"),
     LIVE("Live TV"),
     SPORTS("Sports"),
@@ -127,6 +127,8 @@ fun PlayerRoot(
         var channelToOpen by remember { mutableStateOf(openChannel) }
         // That channel's details when it isn't one of your favourites (Home's Sports row).
         var channelInfo by remember { mutableStateOf<Channel?>(null) }
+        // What you've searched for, kept while one of its results is open.
+        val search = remember { SearchState() }
         val openFinished: () -> Unit = {
             val back = returnTo
             if (back != null) {
@@ -142,6 +144,8 @@ fun PlayerRoot(
             returnTo = null
             channelToOpen = null
             channelInfo = null
+            // From the menu, Search starts empty; coming back from a result keeps what you typed.
+            if (it == Section.SEARCH) search.clear()
             section = it
         }
         val tabs: @Composable () -> Unit = {
@@ -183,6 +187,20 @@ fun PlayerRoot(
                 section = sectionOf(kind)
             }
             when (section) {
+                Section.SEARCH -> SearchScreen(
+                    login = current,
+                    store = store,
+                    state = search,
+                    header = tabs,
+                    onDetails = { kind, id -> details(kind, id, Section.SEARCH) },
+                    onResume = { point, how -> resume(point, Section.SEARCH, how) },
+                    onWatchChannel = { channel ->
+                        // Full screen; Back there goes to its group in Live TV.
+                        channelToOpen = channel.id
+                        channelInfo = channel
+                        section = Section.LIVE
+                    },
+                )
                 Section.HOME -> HomeScreen(
                     login = current,
                     store = store,
@@ -341,20 +359,21 @@ fun PlayerButton(
 /**
  * The top menu on every screen (after Netflix's): search, then Home, Live TV, Movies, TV Shows
  * and My Page in one centred capsule, the clock at the right (with a lit Update when there's a
- * newer build). OK on a section switches to it; focus alone doesn't. Search isn't built yet: OK
- * on it just says so.
+ * newer build). OK on a section switches to it; focus alone doesn't.
  */
 @Composable
 fun SectionTabs(selected: Section, onSelect: (Section) -> Unit, update: UpdateHandle) {
-    val context = LocalContext.current
-    val search = NavItem(
-        icon = { colour -> SearchIcon(color = colour, size = 18.dp) },
-        description = "Search",
-        onClick = { Toast.makeText(context, "Search is coming soon", Toast.LENGTH_SHORT).show() },
-    )
+    val searchIcon: @Composable (Color) -> Unit = { colour -> SearchIcon(color = colour, size = 18.dp) }
     WiptvTopMenu(
-        nav = listOf(search) + Section.entries.map { target ->
-            NavItem(label = target.label, selected = selected == target, onClick = { if (selected != target) onSelect(target) })
+        nav = Section.entries.map { target ->
+            val icon = searchIcon.takeIf { target == Section.SEARCH }
+            NavItem(
+                label = target.label.takeIf { icon == null },
+                icon = icon,
+                description = target.label,
+                selected = selected == target,
+                onClick = { if (selected != target) onSelect(target) },
+            )
         },
         updateLabel = update.state.label(BuildConfig.VERSION_CODE),
         updateLoud = update.state.loud,

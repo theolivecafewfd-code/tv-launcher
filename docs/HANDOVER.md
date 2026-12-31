@@ -52,7 +52,7 @@ The `design` module is the single source of the look for both apps. Change thing
 
 ## What's next (Wayne picks)
 
-1. **Search** in the player (it lost the launcher's search when the links went).
+1. ~~**Search** in the player~~: done in #142 (`SearchScreen.kt`).
 2. **A full Favourites page** (today it opens Live TV on Favourites).
 3. **A sleep timer for Live TV.**
 4. **Launcher as Home on the Fire Stick:** on hold until Wayne has the Chromebook set up (Home on Fire needs `WRITE_SECURE_SETTINGS` over ADB). Less important now the player is going stand-alone.
